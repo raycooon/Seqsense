@@ -10,6 +10,7 @@ Each module has one responsibility and is added in the phase that needs it:
 - ``sequence_loader``         read FASTA / TXT files and pasted text (Phase 2)
 - ``sequence_validator``      check nucleotide characters and report problems (Phase 2)
 - ``nucleotide_analysis``     nucleotide counts and percentages (Phase 3)
+- ``frequency_plot``          Matplotlib bar chart for base counts (Phase 3)
 - ``gc_analysis``             overall and sliding-window GC content (Phase 4)
 - ``sequence_transformations`` reverse complement via Biopython (Phase 5)
 - ``orf_detection``           six-frame open reading frame search (Phase 6)

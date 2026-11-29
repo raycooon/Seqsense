@@ -2,19 +2,26 @@
 
 Streamlit entry point.
 
-The page provides branding, the project roadmap and an environment check. In
-later phases this file will call functions from the ``src`` package and display
-their results. No biological calculation is written here, so the user interface
-stays separate from the analysis code.
+The page provides branding, the project roadmap, an environment check and a demo
+of the analysis available so far. This file calls functions from the ``src``
+package and lays out their results. No biological calculation is written here,
+so the user interface stays separate from the analysis code.
 """
 
 import platform
+from pathlib import Path
 
 import Bio
 import streamlit as st
 from Bio.Seq import Seq
 
+from src.frequency_plot import build_frequency_bar_chart
+from src.nucleotide_analysis import analyse_nucleotide_frequency
+from src.sequence_loader import SequenceLoadingError, load_sequence_from_path
+from src.sequence_validator import SequenceValidationError
+
 APP_VERSION = "0.1.0"
+EXAMPLE_SEQUENCE_PATH = Path("data/example.fasta")
 
 # st.set_page_config must be the first Streamlit command in the script.
 st.set_page_config(
@@ -56,8 +63,8 @@ st.divider()
 PHASES = [
     ("1", "Project foundation", "done"),
     ("2", "Sequence input and validation", "done"),
-    ("3", "Nucleotide frequency analysis", "next"),
-    ("4", "GC content analysis", "planned"),
+    ("3", "Nucleotide frequency analysis", "done"),
+    ("4", "GC content analysis", "next"),
     ("5", "Reverse complement", "planned"),
     ("6", "Open reading frame detection", "planned"),
     ("7", "Streamlit interface", "planned"),
@@ -70,7 +77,7 @@ STATUS_ICONS = {"done": "✅", "next": "▶️", "planned": "·"}
 
 with st.sidebar:
     st.header("Project roadmap")
-    st.caption(f"Version {APP_VERSION} — Phase 2 of 10")
+    st.caption(f"Version {APP_VERSION} — Phase 3 of 10")
     for number, title, status in PHASES:
         st.markdown(f"{STATUS_ICONS[status]} **Phase {number}** — {title}")
     st.divider()
@@ -110,29 +117,67 @@ else:
             language="python",
         )
 
+# --- Phase 3 demo: nucleotide frequency -------------------------------------
+# The page only calls the src modules and lays out their results; every count
+# and percentage is calculated in src/nucleotide_analysis.py.
+st.subheader("Nucleotide frequency")
+st.write(
+    "Phase 3 counts each base in a validated sequence and reports its share of "
+    "the sequence. This demo uses the bundled example FASTA record."
+)
+
+try:
+    example_sequence = load_sequence_from_path(EXAMPLE_SEQUENCE_PATH)
+    example_analysis = analyse_nucleotide_frequency(example_sequence.sequence)
+except (SequenceLoadingError, SequenceValidationError) as error:
+    # Never hide a broken example file behind an empty table.
+    st.error(f"Could not analyse {EXAMPLE_SEQUENCE_PATH}: {error}")
+else:
+    table_column, chart_column = st.columns([1, 1.3])
+    with table_column:
+        st.metric("Sequence length", f"{example_analysis.length} nt")
+        st.dataframe(example_analysis.to_dataframe(), hide_index=True)
+    with chart_column:
+        st.pyplot(
+            build_frequency_bar_chart(
+                example_analysis,
+                title=f"{example_sequence.identifier} — nucleotide frequency",
+            )
+        )
+    st.caption(
+        "Percentages are shares of the full sequence length. Ambiguous IUPAC "
+        "codes are counted on their own, so they never inflate an A, C, G or T "
+        "total."
+    )
+
 # --- What this phase delivers ----------------------------------------------
 st.subheader("What works so far")
 st.markdown(
     """
 - `src/sequence_loader.py` — reads FASTA, TXT and pasted input into one `DNASequence` object
 - `src/sequence_validator.py` — cleans whitespace/case, accepts the IUPAC DNA alphabet, reports bad characters with positions
+- `src/nucleotide_analysis.py` — A/T/G/C counts, percentages, separate ambiguity-code counts, pandas frequency table
+- `src/frequency_plot.py` — Matplotlib bar chart of the base counts
 - Pinned dependencies in `requirements.txt`
 - Example FASTA record in `data/example.fasta`
-- Automated tests: `python -m pytest tests` (78 tests)
-- This Streamlit shell, launched with `streamlit run app.py`
+- Automated tests: `python -m pytest tests` (143 tests)
+- This Streamlit page, launched with `streamlit run app.py`
 """
 )
 
-with st.expander("Try the loader in Python"):
+with st.expander("Try the analysis in Python"):
     st.code(
         "from src.sequence_loader import load_sequence_from_path\n"
+        "from src.nucleotide_analysis import analyse_nucleotide_frequency\n"
         "\n"
         'sequence = load_sequence_from_path("data/example.fasta")\n'
-        "print(sequence.identifier, sequence.length)",
+        "analysis = analyse_nucleotide_frequency(sequence.sequence)\n"
+        "print(analysis.length, analysis.counts)\n"
+        "print(analysis.to_dataframe())",
         language="python",
     )
 
 st.info(
-    "Phase 3 adds nucleotide frequency analysis (A/T/G/C counts and "
-    "percentages). Upload controls arrive with the full interface in Phase 7."
+    "Phase 4 adds GC content analysis, including a sliding-window plot. "
+    "Upload controls arrive with the full interface in Phase 7."
 )

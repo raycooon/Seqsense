@@ -15,8 +15,8 @@ prediction.
 | ----- | ----- | ------ |
 | 1 | Project foundation, environment, app shell | ✅ Complete |
 | 2 | Sequence input and validation | ✅ Complete |
-| 3 | Nucleotide frequency analysis | Next |
-| 4 | GC content analysis | Planned |
+| 3 | Nucleotide frequency analysis | ✅ Complete |
+| 4 | GC content analysis | Next |
 | 5 | Reverse complement | Planned |
 | 6 | ORF detection (six frames) | Planned |
 | 7 | Streamlit dashboard | Planned |
@@ -102,6 +102,10 @@ The suite is split by responsibility:
 | `test_environment.py` | Installed packages, `app.py` presence, example FASTA parses |
 | `test_sequence_validator.py` | Cleaning, IUPAC alphabet, invalid characters, positions |
 | `test_sequence_loader.py` | FASTA/TXT/pasted input, identifiers, decode and format errors |
+| `test_nucleotide_analysis.py` | Base counts, percentages, ambiguity handling, frequency table |
+| `test_frequency_plot.py` | Bar chart bars, colours, labels, legend, PNG rendering |
+
+The suite currently holds **143 tests**.
 
 ## Sequence input and validation
 
@@ -153,6 +157,57 @@ Every error is a `ValueError`, so the interface can catch them uniformly:
 | `MultipleFastaRecordsError` | More than one FASTA record is present |
 | `SequenceLoadingError` | The file is missing, unreadable or not UTF-8 |
 
+## Nucleotide frequency analysis (Phase 3)
+
+```python
+from src.nucleotide_analysis import analyse_nucleotide_frequency
+
+analysis = analyse_nucleotide_frequency("ATGCNN")
+
+analysis.length            # 6
+analysis.counts           # {'A': 1, 'T': 1, 'G': 1, 'C': 1, 'N': 2}
+analysis.ambiguous_letters # ('N',)
+analysis.percentage_of("A")  # 16.666...
+analysis.to_dataframe()    # Base / Count / Percentage (%) / Type
+```
+
+The result is a frozen `NucleotideAnalysis` dataclass, so it cannot be edited by
+accident after it is built. Each row is a `NucleotideFrequency` holding a base,
+its count, its percentage and whether it is canonical or ambiguous.
+
+### Counting rules
+
+- **All four canonical bases are always reported**, including a base with a
+  count of 0, so an absent base is visible rather than missing.
+- **Ambiguity codes are counted separately.** `N` means "A, C, G or T, unknown
+  which", so it is never added to any one base or split between the four.
+  Only the codes that actually appear get a row.
+- **Percentages use the full sequence length** as the denominator
+  (`count / length × 100`). With ambiguity codes present the four canonical
+  percentages therefore add up to less than 100; the ambiguous rows make up
+  the rest, so all rows total 100.
+- **The analysis validates its input** with the Phase 2 validator, so lowercase
+  and wrapped text are accepted and invalid characters raise an error instead
+  of being counted as an unknown base.
+- **Table percentages are rounded to 2 decimals** for display; the analysis
+  object keeps the exact values. Because of rounding, a table's percentages can
+  total 99.99 or 100.01.
+
+### Chart
+
+`src/frequency_plot.py` builds a Matplotlib bar chart from a
+`NucleotideAnalysis`. Canonical bases use the SeqSense accent colour; ambiguity
+codes get grey bars and a legend. The module avoids `pyplot` and attaches an
+Agg canvas, so it renders identically in tests and inside the Streamlit server
+without needing a display.
+
+```python
+from src.frequency_plot import build_frequency_bar_chart
+
+figure = build_frequency_bar_chart(analysis)
+figure.savefig("reports/frequency.png", dpi=150)
+```
+
 ## Project structure
 
 ```
@@ -167,10 +222,14 @@ seqsense/
 │   └── .gitkeep               Keeps the (empty) reports directory in git
 ├── src/
 │   ├── __init__.py            Package docstring and module roadmap
+│   ├── frequency_plot.py      Matplotlib bar chart for base counts
+│   ├── nucleotide_analysis.py A/T/G/C counts, percentages, frequency table
 │   ├── sequence_loader.py     FASTA/TXT/pasted input -> DNASequence
 │   └── sequence_validator.py  Cleaning, IUPAC alphabet check, counts
 └── tests/
     ├── test_environment.py    Environment and example-data checks
+    ├── test_frequency_plot.py
+    ├── test_nucleotide_analysis.py
     ├── test_sequence_loader.py
     └── test_sequence_validator.py
 ```
@@ -186,20 +245,21 @@ project. It starts with `ATG`, ends with the stop codon `TAA`, contains no
 internal stop codons, and has a GC content of 51.8%. It is teaching data, not a
 real gene, and should not be cited as one.
 
-## Limitations (after Phase 2)
+## Limitations (after Phase 3)
 
-- The loading and validation modules exist, but `app.py` does not yet offer file
-  upload or a paste box; those controls arrive with the interface in Phase 7.
+- Loading, validation and nucleotide frequency analysis exist, but `app.py`
+  does not yet offer file upload or a paste box; the page demonstrates the
+  analysis with the bundled example only. Those controls arrive in Phase 7.
 - One sequence per analysis. Multi-record FASTA files are rejected, not sampled.
 - FASTA parsing is via Biopython's strict `fasta` parser; `fasta-pearson`
   comment syntax (`;` lines) is not supported.
-- No analysis features yet (composition, GC, reverse complement, ORFs) and no
-  export; `reports/` stays unused until Phase 8.
+- Nucleotide frequency is the only analysis so far; GC content, reverse
+  complement and ORFs are still to come, and there is no export yet.
 - Files must be UTF-8; no legacy encodings or compressed (`.gz`) input.
 - Pinned versions are those verified on Windows with Python 3.14.7.
 
 ## Roadmap
 
-Nucleotide and GC analysis with charts, reverse complement, six-frame ORF
+GC analysis with charts, reverse complement, six-frame ORF
 detection with documented coordinate rules, the full dashboard, CSV/TXT/FASTA/
 consolidated exports, a full test pass, and final documentation.
