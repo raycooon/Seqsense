@@ -2,10 +2,10 @@
 
 Streamlit entry point.
 
-Phase 1 provides the application shell only: branding, the project roadmap and
-an environment check. In later phases this file will call functions from the
-``src`` package and display their results. No biological calculation is written
-here, so the user interface stays separate from the analysis code.
+The page provides branding, the project roadmap and an environment check. In
+later phases this file will call functions from the ``src`` package and display
+their results. No biological calculation is written here, so the user interface
+stays separate from the analysis code.
 """
 
 import platform
@@ -55,8 +55,8 @@ st.divider()
 # from data keeps the sidebar honest as each phase is completed.
 PHASES = [
     ("1", "Project foundation", "done"),
-    ("2", "Sequence input and validation", "next"),
-    ("3", "Nucleotide frequency analysis", "planned"),
+    ("2", "Sequence input and validation", "done"),
+    ("3", "Nucleotide frequency analysis", "next"),
     ("4", "GC content analysis", "planned"),
     ("5", "Reverse complement", "planned"),
     ("6", "Open reading frame detection", "planned"),
@@ -70,7 +70,7 @@ STATUS_ICONS = {"done": "✅", "next": "▶️", "planned": "·"}
 
 with st.sidebar:
     st.header("Project roadmap")
-    st.caption(f"Version {APP_VERSION} — Phase 1 of 10")
+    st.caption(f"Version {APP_VERSION} — Phase 2 of 10")
     for number, title, status in PHASES:
         st.markdown(f"{STATUS_ICONS[status]} **Phase {number}** — {title}")
     st.divider()
@@ -83,7 +83,7 @@ with st.sidebar:
 st.subheader("Environment check")
 st.write(
     "This page confirms that the Python, Biopython and Streamlit installation "
-    "works before any biological logic is written."
+    "works inside the project virtual environment."
 )
 
 python_column, biopython_column, streamlit_column = st.columns(3)
@@ -111,18 +111,28 @@ else:
         )
 
 # --- What this phase delivers ----------------------------------------------
-st.subheader("What works in this phase")
+st.subheader("What works so far")
 st.markdown(
     """
-- Project package `src/` with a documented layout for the analysis modules
+- `src/sequence_loader.py` — reads FASTA, TXT and pasted input into one `DNASequence` object
+- `src/sequence_validator.py` — cleans whitespace/case, accepts the IUPAC DNA alphabet, reports bad characters with positions
 - Pinned dependencies in `requirements.txt`
-- Example FASTA record in `data/example.fasta` for upcoming tests
-- Automated environment test: `python -m pytest tests`
+- Example FASTA record in `data/example.fasta`
+- Automated tests: `python -m pytest tests` (78 tests)
 - This Streamlit shell, launched with `streamlit run app.py`
 """
 )
 
+with st.expander("Try the loader in Python"):
+    st.code(
+        "from src.sequence_loader import load_sequence_from_path\n"
+        "\n"
+        'sequence = load_sequence_from_path("data/example.fasta")\n'
+        "print(sequence.identifier, sequence.length)",
+        language="python",
+    )
+
 st.info(
-    "Phase 2 adds FASTA/TXT upload and pasted input, with nucleotide "
-    "validation. The sidebar will then hold the sequence input controls."
+    "Phase 3 adds nucleotide frequency analysis (A/T/G/C counts and "
+    "percentages). Upload controls arrive with the full interface in Phase 7."
 )
