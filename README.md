@@ -16,8 +16,8 @@ prediction.
 | 1 | Project foundation, environment, app shell | ✅ Complete |
 | 2 | Sequence input and validation | ✅ Complete |
 | 3 | Nucleotide frequency analysis | ✅ Complete |
-| 4 | GC content analysis | Next |
-| 5 | Reverse complement | Planned |
+| 4 | GC content analysis | ✅ Complete |
+| 5 | Reverse complement | Next |
 | 6 | ORF detection (six frames) | Planned |
 | 7 | Streamlit dashboard | Planned |
 | 8 | Export and reporting | Planned |
@@ -104,8 +104,10 @@ The suite is split by responsibility:
 | `test_sequence_loader.py` | FASTA/TXT/pasted input, identifiers, decode and format errors |
 | `test_nucleotide_analysis.py` | Base counts, percentages, ambiguity handling, frequency table |
 | `test_frequency_plot.py` | Bar chart bars, colours, labels, legend, PNG rendering |
+| `test_gc_analysis.py` | Overall GC, denominator rules, window geometry, window validation |
+| `test_gc_plot.py` | GC profile line, gaps, reference line, axis limits, PNG rendering |
 
-The suite currently holds **143 tests**.
+The suite currently holds **217 tests**.
 
 ## Sequence input and validation
 
@@ -208,6 +210,84 @@ figure = build_frequency_bar_chart(analysis)
 figure.savefig("reports/frequency.png", dpi=150)
 ```
 
+## GC content analysis (Phase 4)
+
+```python
+from src.gc_analysis import analyse_gc_content
+
+analysis = analyse_gc_content("GGCCATATGGCC", window_size=4, step_size=4)
+
+analysis.gc_count         # 8
+analysis.canonical_count  # 12
+analysis.gc_percentage    # 66.666...
+analysis.windows          # (GCWindow(start=0, end=4, ...), ...)
+analysis.to_dataframe()   # Window / Start / End / GC bases / Canonical bases / GC (%)
+```
+
+### Overall GC rules
+
+- **The denominator is the canonical count** (`A + T + G + C`), not the full
+  sequence length. `ACGTNNNN` is therefore 50 %, not 25 %: only the four
+  positions that name a base are counted.
+- **Ambiguity codes are excluded from both the numerator and the denominator.**
+  Phase 3 reports each base as a share of the *full* sequence because it asks
+  "what is this sequence made of?". GC asks "of the bases we can call, how many
+  are G or C?", so unknown positions are removed. The two percentages are not
+  interchangeable on sequences that contain ambiguity codes.
+- **Undefined is not zero.** `NNNN` has no canonical base, so `gc_percentage` is
+  `None`; reporting 0 % would claim the region is AT-rich, which the data does
+  not say. An empty sequence is rejected by the Phase 2 validator with
+  `EmptySequenceError` instead of being treated as 0 %.
+- **Biopython's convention differs for `S` and `W`.** `Bio.SeqUtils.gc_fraction`
+  counts `S` ("G or C") as a GC base and `W` ("A or T") as an AT base. SeqSense's
+  Phase 3 rule treats every non-ACGT letter as ambiguous, so each window is
+  reduced to its canonical letters before `gc_fraction` is called. `ACTGS` is
+  therefore 50 %, where Biopython's default would say 60 %.
+
+### Sliding window
+
+```python
+analysis = analyse_gc_content(sequence, window_size=20, step_size=10)
+
+analysis.window_size   # 20
+analysis.step_size     # 10
+first = analysis.windows[0]
+first.start            # 0   (0-based, inclusive)
+first.end              # 20  (exclusive)
+analysis.sequence[first.start:first.end]
+```
+
+- **Positions are 0-based and end-exclusive**, like Python slicing: `start` is
+  the index of the first nucleotide and `end` is one past the last, so the
+  window covers `start` to `end - 1` (positions 1-20 in 1-based biological
+  notation). The table shows both so the coordinates can be checked.
+- **Only full-length windows are reported.** The trailing fragment at the end of
+  the sequence is dropped, so every window has the same size and the percentages
+  stay comparable.
+- **The step controls overlap:** `step < window` overlaps, `step == window` tiles
+  the sequence, and `step > window` leaves gaps.
+- **Each window has its own canonical denominator**, so an ambiguity code inside
+  a window is removed from that window's percentage only.
+- **A window with no canonical bases reports `None`** and is drawn as a gap in
+  the chart rather than as 0 %.
+- **Invalid settings raise:** a missing partner setting, a size below 1, a window
+  longer than the sequence, or a non-integer size.
+
+### Chart
+
+`src/gc_plot.py` draws window starts on the x-axis and GC content (0-100 %) on
+the y-axis, with the overall GC as a dashed reference line. Undefined windows
+break the line instead of dipping to 0. Like the Phase 3 chart it avoids
+`pyplot` and attaches an Agg canvas, so it renders in tests and inside the
+Streamlit server without a display.
+
+```python
+from src.gc_plot import build_gc_profile_chart
+
+figure = build_gc_profile_chart(analysis)
+figure.savefig("reports/gc_profile.png", dpi=150)
+```
+
 ## Project structure
 
 ```
@@ -223,12 +303,16 @@ seqsense/
 ├── src/
 │   ├── __init__.py            Package docstring and module roadmap
 │   ├── frequency_plot.py      Matplotlib bar chart for base counts
+│   ├── gc_analysis.py         Overall GC and sliding-window GC profile
+│   ├── gc_plot.py             Matplotlib line chart for the GC profile
 │   ├── nucleotide_analysis.py A/T/G/C counts, percentages, frequency table
 │   ├── sequence_loader.py     FASTA/TXT/pasted input -> DNASequence
 │   └── sequence_validator.py  Cleaning, IUPAC alphabet check, counts
 └── tests/
     ├── test_environment.py    Environment and example-data checks
     ├── test_frequency_plot.py
+    ├── test_gc_analysis.py
+    ├── test_gc_plot.py
     ├── test_nucleotide_analysis.py
     ├── test_sequence_loader.py
     └── test_sequence_validator.py
@@ -245,21 +329,24 @@ project. It starts with `ATG`, ends with the stop codon `TAA`, contains no
 internal stop codons, and has a GC content of 51.8%. It is teaching data, not a
 real gene, and should not be cited as one.
 
-## Limitations (after Phase 3)
+## Limitations (after Phase 4)
 
-- Loading, validation and nucleotide frequency analysis exist, but `app.py`
+- Loading, validation, nucleotide frequency and GC analysis exist, but `app.py`
   does not yet offer file upload or a paste box; the page demonstrates the
-  analysis with the bundled example only. Those controls arrive in Phase 7.
+  analyses with the bundled example only. Those controls arrive in Phase 7.
 - One sequence per analysis. Multi-record FASTA files are rejected, not sampled.
 - FASTA parsing is via Biopython's strict `fasta` parser; `fasta-pearson`
   comment syntax (`;` lines) is not supported.
-- Nucleotide frequency is the only analysis so far; GC content, reverse
+- Nucleotide frequency and GC content are the only analyses so far; reverse
   complement and ORFs are still to come, and there is no export yet.
+- GC content describes base composition only. It does not test for GC skew,
+  isochores or selection pressure, and the window profile is a fixed-size scan
+  with no smoothing or segmentation.
 - Files must be UTF-8; no legacy encodings or compressed (`.gz`) input.
 - Pinned versions are those verified on Windows with Python 3.14.7.
 
 ## Roadmap
 
-GC analysis with charts, reverse complement, six-frame ORF
-detection with documented coordinate rules, the full dashboard, CSV/TXT/FASTA/
-consolidated exports, a full test pass, and final documentation.
+Reverse complement, six-frame ORF detection with
+documented coordinate rules, the full dashboard, CSV/TXT/FASTA/consolidated
+exports, a full test pass, and final documentation.

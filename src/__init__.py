@@ -12,6 +12,7 @@ Each module has one responsibility and is added in the phase that needs it:
 - ``nucleotide_analysis``     nucleotide counts and percentages (Phase 3)
 - ``frequency_plot``          Matplotlib bar chart for base counts (Phase 3)
 - ``gc_analysis``             overall and sliding-window GC content (Phase 4)
+- ``gc_plot``                 Matplotlib line chart for the GC profile (Phase 4)
 - ``sequence_transformations`` reverse complement via Biopython (Phase 5)
 - ``orf_detection``           six-frame open reading frame search (Phase 6)
 - ``report_generator``        CSV / TXT / FASTA / consolidated reports (Phase 8)

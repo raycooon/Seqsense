@@ -16,6 +16,8 @@ import streamlit as st
 from Bio.Seq import Seq
 
 from src.frequency_plot import build_frequency_bar_chart
+from src.gc_analysis import analyse_gc_content
+from src.gc_plot import build_gc_profile_chart
 from src.nucleotide_analysis import analyse_nucleotide_frequency
 from src.sequence_loader import SequenceLoadingError, load_sequence_from_path
 from src.sequence_validator import SequenceValidationError
@@ -64,8 +66,8 @@ PHASES = [
     ("1", "Project foundation", "done"),
     ("2", "Sequence input and validation", "done"),
     ("3", "Nucleotide frequency analysis", "done"),
-    ("4", "GC content analysis", "next"),
-    ("5", "Reverse complement", "planned"),
+    ("4", "GC content analysis", "done"),
+    ("5", "Reverse complement", "next"),
     ("6", "Open reading frame detection", "planned"),
     ("7", "Streamlit interface", "planned"),
     ("8", "Export and reporting", "planned"),
@@ -77,7 +79,7 @@ STATUS_ICONS = {"done": "✅", "next": "▶️", "planned": "·"}
 
 with st.sidebar:
     st.header("Project roadmap")
-    st.caption(f"Version {APP_VERSION} — Phase 3 of 10")
+    st.caption(f"Version {APP_VERSION} — Phase 4 of 10")
     for number, title, status in PHASES:
         st.markdown(f"{STATUS_ICONS[status]} **Phase {number}** — {title}")
     st.divider()
@@ -126,21 +128,23 @@ st.write(
     "the sequence. This demo uses the bundled example FASTA record."
 )
 
+# Both demos below use the same loaded record, so the file is read once and a
+# broken example file is reported once instead of per section.
 try:
     example_sequence = load_sequence_from_path(EXAMPLE_SEQUENCE_PATH)
-    example_analysis = analyse_nucleotide_frequency(example_sequence.sequence)
+    example_frequency = analyse_nucleotide_frequency(example_sequence.sequence)
 except (SequenceLoadingError, SequenceValidationError) as error:
     # Never hide a broken example file behind an empty table.
     st.error(f"Could not analyse {EXAMPLE_SEQUENCE_PATH}: {error}")
 else:
     table_column, chart_column = st.columns([1, 1.3])
     with table_column:
-        st.metric("Sequence length", f"{example_analysis.length} nt")
-        st.dataframe(example_analysis.to_dataframe(), hide_index=True)
+        st.metric("Sequence length", f"{example_frequency.length} nt")
+        st.dataframe(example_frequency.to_dataframe(), hide_index=True)
     with chart_column:
         st.pyplot(
             build_frequency_bar_chart(
-                example_analysis,
+                example_frequency,
                 title=f"{example_sequence.identifier} — nucleotide frequency",
             )
         )
@@ -150,6 +154,83 @@ else:
         "total."
     )
 
+    # --- Phase 4 demo: GC content ------------------------------------------
+    # Every number on screen comes from src/gc_analysis.py; the page only
+    # chooses the window settings and lays the results out.
+    st.subheader("GC content")
+    st.write(
+        "GC content is the share of guanine (G) and cytosine (C) among the four "
+        "canonical bases. The sliding window below shows how that share changes "
+        "along the sequence."
+    )
+
+    window_control, step_control = st.columns(2)
+    window_size = window_control.slider(
+        "Window size (nt)",
+        min_value=1,
+        max_value=example_frequency.length,
+        value=min(20, example_frequency.length),
+        help="Number of nucleotides measured in each window.",
+    )
+    step_size = step_control.slider(
+        "Step size (nt)",
+        min_value=1,
+        max_value=window_size,
+        value=min(10, window_size),
+        help=(
+            "Nucleotides between consecutive window starts. A step smaller "
+            "than the window makes the windows overlap."
+        ),
+    )
+
+    example_gc = analyse_gc_content(
+        example_sequence.sequence, window_size=window_size, step_size=step_size
+    )
+
+    gc_metric, count_metric, window_metric = st.columns(3)
+    gc_metric.metric(
+        "Overall GC content",
+        (
+            "undefined"
+            if example_gc.gc_percentage is None
+            else f"{example_gc.gc_percentage:.2f} %"
+        ),
+        help=(
+            "G + C divided by A + T + G + C. Ambiguous IUPAC codes are left "
+            "out of the denominator."
+        ),
+    )
+    count_metric.metric(
+        "G + C bases", f"{example_gc.gc_count} of {example_gc.canonical_count} nt"
+    )
+    window_metric.metric("Windows analysed", str(len(example_gc.windows)))
+
+    st.pyplot(
+        build_gc_profile_chart(
+            example_gc,
+            title=(
+                f"{example_sequence.identifier} — GC content "
+                f"(window {window_size} nt, step {step_size} nt)"
+            ),
+        )
+    )
+
+    if example_gc.undefined_windows:
+        st.warning(
+            f"{len(example_gc.undefined_windows)} window(s) contain no canonical "
+            "bases. Their GC content is undefined, so they appear as gaps in "
+            "the chart rather than as 0 %."
+        )
+
+    st.caption(
+        "GC content uses A + T + G + C as its denominator, so ambiguous codes "
+        "never count towards it. Window positions are 0-based starts with an "
+        "exclusive end, and only full-length windows are reported."
+    )
+
+    with st.expander("Window values"):
+        st.dataframe(example_gc.to_dataframe(), hide_index=True)
+
 # --- What this phase delivers ----------------------------------------------
 st.subheader("What works so far")
 st.markdown(
@@ -158,9 +239,11 @@ st.markdown(
 - `src/sequence_validator.py` — cleans whitespace/case, accepts the IUPAC DNA alphabet, reports bad characters with positions
 - `src/nucleotide_analysis.py` — A/T/G/C counts, percentages, separate ambiguity-code counts, pandas frequency table
 - `src/frequency_plot.py` — Matplotlib bar chart of the base counts
+- `src/gc_analysis.py` — overall GC and a configurable sliding-window GC profile
+- `src/gc_plot.py` — Matplotlib line chart of GC content along the sequence
 - Pinned dependencies in `requirements.txt`
 - Example FASTA record in `data/example.fasta`
-- Automated tests: `python -m pytest tests` (143 tests)
+- Automated tests: `python -m pytest tests` (217 tests)
 - This Streamlit page, launched with `streamlit run app.py`
 """
 )
@@ -169,15 +252,20 @@ with st.expander("Try the analysis in Python"):
     st.code(
         "from src.sequence_loader import load_sequence_from_path\n"
         "from src.nucleotide_analysis import analyse_nucleotide_frequency\n"
+        "from src.gc_analysis import analyse_gc_content\n"
         "\n"
         'sequence = load_sequence_from_path("data/example.fasta")\n'
         "analysis = analyse_nucleotide_frequency(sequence.sequence)\n"
         "print(analysis.length, analysis.counts)\n"
-        "print(analysis.to_dataframe())",
+        "print(analysis.to_dataframe())\n"
+        "\n"
+        "gc = analyse_gc_content(sequence.sequence, window_size=20, step_size=10)\n"
+        "print(gc.gc_percentage)\n"
+        "print(gc.to_dataframe())",
         language="python",
     )
 
 st.info(
-    "Phase 4 adds GC content analysis, including a sliding-window plot. "
-    "Upload controls arrive with the full interface in Phase 7."
+    "Phase 5 adds reverse complement analysis. Upload controls arrive with "
+    "the full interface in Phase 7."
 )
