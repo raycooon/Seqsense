@@ -25,6 +25,19 @@ from src.sequence_validator import SequenceValidationError
 APP_VERSION = "0.1.0"
 EXAMPLE_SEQUENCE_PATH = Path("data/example.fasta")
 
+
+def active_chart_theme() -> str:
+    """Return the theme the charts should be drawn for, "light" or "dark".
+
+    Streamlit infers the theme type from the page background and exposes it on
+    ``st.context.theme``. It is ``None`` on the first run of a session (before
+    the browser reports its colour scheme), so light is the fallback. The
+    charts themselves stay free of Streamlit imports; the page passes the name
+    down to them.
+    """
+    theme_type = getattr(st.context.theme, "type", None)
+    return theme_type if theme_type in ("light", "dark") else "light"
+
 # st.set_page_config must be the first Streamlit command in the script.
 st.set_page_config(
     page_title="SeqSense — DNA sequence analysis",
@@ -137,6 +150,10 @@ except (SequenceLoadingError, SequenceValidationError) as error:
     # Never hide a broken example file behind an empty table.
     st.error(f"Could not analyse {EXAMPLE_SEQUENCE_PATH}: {error}")
 else:
+    # Match the page theme so the charts never render a white card on a dark
+    # background. See src/chart_theme.py.
+    chart_theme = active_chart_theme()
+
     table_column, chart_column = st.columns([1, 1.3])
     with table_column:
         st.metric("Sequence length", f"{example_frequency.length} nt")
@@ -146,6 +163,7 @@ else:
             build_frequency_bar_chart(
                 example_frequency,
                 title=f"{example_sequence.identifier} — nucleotide frequency",
+                theme=chart_theme,
             )
         )
     st.caption(
@@ -212,6 +230,7 @@ else:
                 f"{example_sequence.identifier} — GC content "
                 f"(window {window_size} nt, step {step_size} nt)"
             ),
+            theme=chart_theme,
         )
     )
 
@@ -241,9 +260,10 @@ st.markdown(
 - `src/frequency_plot.py` — Matplotlib bar chart of the base counts
 - `src/gc_analysis.py` — overall GC and a configurable sliding-window GC profile
 - `src/gc_plot.py` — Matplotlib line chart of GC content along the sequence
+- `src/chart_theme.py` — light/dark palettes shared by both charts
 - Pinned dependencies in `requirements.txt`
 - Example FASTA record in `data/example.fasta`
-- Automated tests: `python -m pytest tests` (217 tests)
+- Automated tests: `python -m pytest tests` (236 tests)
 - This Streamlit page, launched with `streamlit run app.py`
 """
 )

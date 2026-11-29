@@ -28,6 +28,9 @@ Design decisions
   the same everywhere and needs no display.
 * Every value shown comes from a ``GCAnalysis``; nothing is recalculated here,
   so the chart and the table can never disagree.
+* ``theme="light"`` or ``theme="dark"`` selects a palette from ``chart_theme``.
+  The figure and axes backgrounds are transparent so the chart sits on the page
+  background in either theme rather than drawing a white card.
 """
 
 from math import nan
@@ -36,12 +39,14 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 from matplotlib.ticker import MaxNLocator
 
+from .chart_theme import LIGHT_THEME, get_theme
 from .gc_analysis import GCAnalysis
 
-#: SeqSense accent, matching the nucleotide frequency bars.
-GC_LINE_COLOR = "#2E7D6F"
-#: Muted grey for the overall-GC reference line.
-REFERENCE_COLOR = "#8A94A0"
+#: Accent used for the profile line in the light theme (also the SeqSense
+#: accent in the nucleotide frequency bars).
+GC_LINE_COLOR = LIGHT_THEME.accent
+#: Muted grey for the overall-GC reference line in the light theme.
+REFERENCE_COLOR = LIGHT_THEME.secondary
 
 
 def build_gc_profile_chart(
@@ -49,13 +54,16 @@ def build_gc_profile_chart(
     *,
     title: str | None = None,
     figsize: tuple[float, float] = (10.0, 4.0),
+    theme: str = "light",
 ) -> Figure:
     """Return a GC-content-across-the-sequence line chart.
 
     Requires an analysis built with window settings::
 
         analysis = analyse_gc_content(sequence, window_size=20, step_size=10)
-        figure = build_gc_profile_chart(analysis)
+        figure = build_gc_profile_chart(analysis, theme="dark")
+
+    ``theme`` is ``"light"`` or ``"dark"``; an unknown name raises ``ValueError``.
 
     Raises
     ------
@@ -70,6 +78,7 @@ def build_gc_profile_chart(
             "before building a GC profile chart."
         )
 
+    palette = get_theme(theme)
     name = title if title is not None else (
         f"GC content (window {analysis.window_size} nt, step {analysis.step_size} nt)"
     )
@@ -79,6 +88,11 @@ def build_gc_profile_chart(
     # what st.pyplot() and fig.savefig() need.
     FigureCanvasAgg(figure)
     axes = figure.subplots()
+
+    # Transparent patches let the page colour show through, so there is no
+    # white chart card in dark mode. See ``chart_theme``.
+    figure.patch.set_alpha(0)
+    axes.patch.set_alpha(0)
 
     starts = [window.start for window in analysis.windows]
     # NaN is how Matplotlib draws a gap: the line stops before the missing
@@ -91,11 +105,11 @@ def build_gc_profile_chart(
     axes.plot(
         starts,
         percentages,
-        color=GC_LINE_COLOR,
+        color=palette.accent,
         linewidth=1.8,
         marker="o",
         markersize=4.5,
-        markerfacecolor="white",
+        markerfacecolor="none",
         markeredgewidth=1.4,
         label="Window GC",
     )
@@ -104,7 +118,7 @@ def build_gc_profile_chart(
     if analysis.gc_percentage is not None:
         axes.axhline(
             analysis.gc_percentage,
-            color=REFERENCE_COLOR,
+            color=palette.secondary,
             linestyle="--",
             linewidth=1.2,
             label=f"Overall GC ({analysis.gc_percentage:.1f} %)",
@@ -121,12 +135,12 @@ def build_gc_profile_chart(
             ha="center",
             va="center",
             fontsize=11,
-            color="#5A6673",
+            color=palette.muted_text,
         )
 
-    axes.set_title(name, fontsize=12, color="#1F2A33", pad=12)
-    axes.set_xlabel("Window start position (0-based, nt)", color="#3A4552", fontsize=10)
-    axes.set_ylabel("GC content (%)", color="#3A4552", fontsize=10)
+    axes.set_title(name, fontsize=12, color=palette.text, pad=12)
+    axes.set_xlabel("Window start position (0-based, nt)", color=palette.text, fontsize=10)
+    axes.set_ylabel("GC content (%)", color=palette.text, fontsize=10)
 
     # GC content always runs from 0 to 100 %, so the axis is fixed. That keeps
     # two profiles visually comparable.
@@ -136,16 +150,20 @@ def build_gc_profile_chart(
     # Window starts are nucleotide indices, so fractional ticks are meaningless.
     axes.xaxis.set_major_locator(MaxNLocator(integer=True))
 
-    axes.yaxis.grid(True, alpha=0.25)
+    axes.yaxis.grid(True, color=palette.grid, alpha=0.4)
     axes.set_axisbelow(True)
     for side in ("top", "right"):
         axes.spines[side].set_visible(False)
-    axes.tick_params(colors="#5A6673", labelsize=9)
+    for side in ("left", "bottom"):
+        axes.spines[side].set_color(palette.grid)
+    axes.tick_params(colors=palette.muted_text, labelsize=9)
 
     # Only add a legend when there is something to explain; with an undefined
     # overall percentage there is just the one line.
     if axes.get_legend_handles_labels()[1]:
-        axes.legend(frameon=False, fontsize=9, loc="best")
+        legend = axes.legend(frameon=False, fontsize=9, loc="best")
+        for text in legend.get_texts():
+            text.set_color(palette.text)
 
     return figure
 

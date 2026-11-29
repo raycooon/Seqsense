@@ -10,8 +10,11 @@ from io import BytesIO
 from math import isnan
 
 import pytest
+from matplotlib.colors import to_rgba
 from matplotlib.figure import Figure
+from PIL import Image
 
+from src.chart_theme import DARK_THEME
 from src.gc_analysis import analyse_gc_content
 from src.gc_plot import GC_LINE_COLOR, build_gc_profile_chart
 
@@ -144,3 +147,55 @@ def test_figure_can_be_rendered_to_png():
 
     assert buffer.getvalue().startswith(b"\x89PNG\r\n\x1a\n")
     assert len(buffer.getvalue()) > 1000
+
+
+def test_dark_theme_uses_the_dark_palette():
+    figure = build_gc_profile_chart(profile_analysis(), theme="dark")
+    axes = figure.axes[0]
+
+    assert to_rgba(axes.lines[0].get_color()) == to_rgba(DARK_THEME.accent)
+    reference = [line for line in axes.lines if line.get_linestyle() == "--"][0]
+    assert to_rgba(reference.get_color()) == to_rgba(DARK_THEME.secondary)
+    assert to_rgba(axes.title.get_color()) == to_rgba(DARK_THEME.text)
+
+
+def test_light_theme_is_still_the_default():
+    default = build_gc_profile_chart(profile_analysis())
+    explicit = build_gc_profile_chart(profile_analysis(), theme="light")
+
+    assert (
+        default.axes[0].lines[0].get_color()
+        == explicit.axes[0].lines[0].get_color()
+        == GC_LINE_COLOR
+    )
+
+
+def test_figure_background_is_transparent_so_the_page_shows_through():
+    # This is what removes the white chart card on a dark page.
+    figure = build_gc_profile_chart(profile_analysis())
+
+    assert figure.patch.get_alpha() == 0
+    assert figure.axes[0].patch.get_alpha() == 0
+
+
+def test_rendered_png_keeps_the_transparent_background():
+    figure = build_gc_profile_chart(profile_analysis(), theme="dark")
+    buffer = BytesIO()
+    figure.savefig(buffer, format="png")
+    image = Image.open(BytesIO(buffer.getvalue())).convert("RGBA")
+
+    assert image.getpixel((1, 1))[3] == 0
+
+
+def test_dark_legend_text_follows_the_palette():
+    legend = build_gc_profile_chart(profile_analysis(), theme="dark").axes[0].get_legend()
+
+    assert all(
+        to_rgba(text.get_color()) == to_rgba(DARK_THEME.text)
+        for text in legend.get_texts()
+    )
+
+
+def test_unknown_theme_is_rejected():
+    with pytest.raises(ValueError, match="sepia"):
+        build_gc_profile_chart(profile_analysis(), theme="sepia")

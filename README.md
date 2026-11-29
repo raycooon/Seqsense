@@ -106,8 +106,9 @@ The suite is split by responsibility:
 | `test_frequency_plot.py` | Bar chart bars, colours, labels, legend, PNG rendering |
 | `test_gc_analysis.py` | Overall GC, denominator rules, window geometry, window validation |
 | `test_gc_plot.py` | GC profile line, gaps, reference line, axis limits, PNG rendering |
+| `test_chart_theme.py` | Light/dark palettes, unknown-name handling, colour contrast |
 
-The suite currently holds **217 tests**.
+The suite currently holds **236 tests**.
 
 ## Sequence input and validation
 
@@ -288,6 +289,19 @@ figure = build_gc_profile_chart(analysis)
 figure.savefig("reports/gc_profile.png", dpi=150)
 ```
 
+### Chart theming
+
+Both chart modules accept `theme="light"` (the default) or `theme="dark"`, and
+`src/chart_theme.py` holds the palettes. The Streamlit page reads the active
+theme from `st.context.theme` and passes it to the charts, so a dark page gets
+light text and a lightened accent instead of a white chart card.
+
+The figure and axes backgrounds are **transparent** by design: the page
+background shows through, which avoids guessing Streamlit's exact background
+colour and removes the card edge entirely. Exported PNGs therefore carry an
+alpha channel; flatten them with `figure.savefig(path, facecolor="white")` when
+an opaque image is wanted.
+
 ## Project structure
 
 ```
@@ -302,6 +316,7 @@ seqsense/
 │   └── .gitkeep               Keeps the (empty) reports directory in git
 ├── src/
 │   ├── __init__.py            Package docstring and module roadmap
+│   ├── chart_theme.py         Light/dark palettes shared by both charts
 │   ├── frequency_plot.py      Matplotlib bar chart for base counts
 │   ├── gc_analysis.py         Overall GC and sliding-window GC profile
 │   ├── gc_plot.py             Matplotlib line chart for the GC profile
@@ -309,6 +324,7 @@ seqsense/
 │   ├── sequence_loader.py     FASTA/TXT/pasted input -> DNASequence
 │   └── sequence_validator.py  Cleaning, IUPAC alphabet check, counts
 └── tests/
+    ├── test_chart_theme.py    Palette values and contrast checks
     ├── test_environment.py    Environment and example-data checks
     ├── test_frequency_plot.py
     ├── test_gc_analysis.py

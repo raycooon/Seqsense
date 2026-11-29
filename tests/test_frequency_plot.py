@@ -10,7 +10,9 @@ from io import BytesIO
 import pytest
 from matplotlib.colors import to_rgba
 from matplotlib.figure import Figure
+from PIL import Image
 
+from src.chart_theme import DARK_THEME
 from src.frequency_plot import (
     AMBIGUOUS_COLOR,
     CANONICAL_COLOR,
@@ -153,3 +155,61 @@ def test_chart_handles_edge_case_sequences(sequence):
 
     assert isinstance(figure, Figure)
     assert len(figure.axes[0].patches) >= 4
+
+
+def test_dark_theme_uses_the_dark_palette():
+    figure = build_frequency_bar_chart(
+        analyse_nucleotide_frequency("ATGCN"), theme="dark"
+    )
+    axes = figure.axes[0]
+
+    assert [bar.get_facecolor() for bar in axes.patches[:4]] == [
+        to_rgba(DARK_THEME.accent)
+    ] * 4
+    assert axes.patches[4].get_facecolor() == to_rgba(DARK_THEME.secondary)
+    assert to_rgba(axes.title.get_color()) == to_rgba(DARK_THEME.text)
+
+
+def test_light_theme_is_still_the_default():
+    default = build_frequency_bar_chart(analyse_nucleotide_frequency("ATGC"))
+    explicit = build_frequency_bar_chart(
+        analyse_nucleotide_frequency("ATGC"), theme="light"
+    )
+
+    assert (
+        default.axes[0].patches[0].get_facecolor()
+        == explicit.axes[0].patches[0].get_facecolor()
+    )
+
+
+def test_figure_background_is_transparent_so_the_page_shows_through():
+    # This is what removes the white chart card on a dark page.
+    figure = build_frequency_bar_chart(analyse_nucleotide_frequency("ATGC"))
+
+    assert figure.patch.get_alpha() == 0
+    assert figure.axes[0].patch.get_alpha() == 0
+
+
+def test_rendered_png_keeps_the_transparent_background():
+    figure = build_frequency_bar_chart(analyse_nucleotide_frequency("ATGCN"))
+    buffer = BytesIO()
+    figure.savefig(buffer, format="png")
+    image = Image.open(BytesIO(buffer.getvalue())).convert("RGBA")
+
+    assert image.getpixel((1, 1))[3] == 0
+
+
+def test_dark_legend_text_follows_the_palette():
+    legend = build_frequency_bar_chart(
+        analyse_nucleotide_frequency("ATGCN"), theme="dark"
+    ).axes[0].get_legend()
+
+    assert all(
+        to_rgba(text.get_color()) == to_rgba(DARK_THEME.text)
+        for text in legend.get_texts()
+    )
+
+
+def test_unknown_theme_is_rejected():
+    with pytest.raises(ValueError, match="sepia"):
+        build_frequency_bar_chart(analyse_nucleotide_frequency("ATGC"), theme="sepia")
