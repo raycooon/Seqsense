@@ -1,0 +1,23 @@
+"""SeqSense analysis package.
+
+All biological and numerical logic lives in this package, separate from the
+Streamlit interface in ``app.py``. That separation is deliberate: the analysis
+can be tested and reused without starting a web server, and the interface only
+displays results it is given.
+
+Each module has one responsibility and is added in the phase that needs it:
+
+- ``sequence_loader``         read FASTA / TXT files and pasted text (Phase 2)
+- ``sequence_validator``      check nucleotide characters and report problems (Phase 2)
+- ``nucleotide_analysis``     nucleotide counts and percentages (Phase 3)
+- ``gc_analysis``             overall and sliding-window GC content (Phase 4)
+- ``sequence_transformations`` reverse complement via Biopython (Phase 5)
+- ``orf_detection``           six-frame open reading frame search (Phase 6)
+- ``report_generator``        CSV / TXT / FASTA / consolidated reports (Phase 8)
+
+Importing a module before its phase has been implemented raises
+``ModuleNotFoundError``. That is intentional: SeqSense is built one working
+phase at a time rather than as a set of empty placeholders.
+"""
+
+__version__ = "0.1.0"

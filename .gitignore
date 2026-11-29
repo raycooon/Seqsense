@@ -1,0 +1,25 @@
+# Byte-compiled / cache files
+__pycache__/
+*.py[cod]
+
+# Virtual environments (never commit - they are machine specific)
+.venv/
+venv/
+env/
+
+# Test and coverage caches
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local Streamlit secrets
+.streamlit/secrets.toml
+
+# Generated analysis reports (reproducible output, not source)
+reports/*
+!reports/.gitkeep
+
+# Logs and operating-system clutter
+*.log
+.DS_Store
+Thumbs.db

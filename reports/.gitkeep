@@ -1,0 +1,2 @@
+# Keeps the reports/ directory in version control.
+# Generated reports are written here at runtime and are ignored by .gitignore.
