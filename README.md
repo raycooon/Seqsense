@@ -18,8 +18,8 @@ prediction.
 | 3 | Nucleotide frequency analysis | ✅ Complete |
 | 4 | GC content analysis | ✅ Complete |
 | 5 | Reverse complement | ✅ Complete |
-| 6 | ORF detection (six frames) | Next |
-| 7 | Streamlit dashboard | Planned |
+| 6 | ORF detection (six frames) | ✅ Complete |
+| 7 | Streamlit dashboard | Next |
 | 8 | Export and reporting | Planned |
 | 9 | Testing and optimisation | Planned |
 | 10 | Documentation and finalisation | Planned |
@@ -35,7 +35,7 @@ are created when their phase begins, not as empty placeholders.
 | Biopython | Parsing FASTA (`SeqIO`), sequence objects, reverse complement, translation |
 | Streamlit | Local interactive application |
 | Pandas | Tables and CSV export |
-| Matplotlib | Charts (nucleotide composition, sliding-window GC) |
+| Matplotlib | Charts (nucleotide composition, sliding-window GC, six-frame ORF map) |
 | Pytest | Automated tests |
 
 Matplotlib is used instead of Plotly because it needs no extra browser-side
@@ -108,9 +108,12 @@ The suite is split by responsibility:
 | `test_gc_plot.py` | GC profile line, gaps, reference line, axis limits, PNG rendering |
 | `test_chart_theme.py` | Light/dark palettes, unknown-name handling, colour contrast |
 | `test_sequence_transformations.py` | Complements, reverse complements, IUPAC pairs, normalisation |
+| `test_orf_analysis.py` | Six frames, start/stop rules, nested ORFs, reverse coordinates, translation, ambiguity |
+| `test_orf_plot.py` | Six-frame map, ORF placement, arrow direction, empty result |
 | `test_app_sequence_input.py` | Paste/FASTA/TXT input, record switching, error retention, analysis wiring |
+| `test_app_orf_detection.py` | ORF results from pasted, FASTA, TXT and multi-record input |
 
-The suite currently holds **315 tests**.
+The suite currently holds **390 tests**.
 
 ## Sequence input and validation
 
@@ -380,6 +383,69 @@ reverse complement is `GCAT`.
 - **Empty and invalid input behaves as elsewhere:** an empty sequence raises
   `EmptySequenceError`, and a non-DNA character raises `InvalidSequenceError`.
 
+## Open reading frames (Phase 6)
+
+```python
+from src.orf_analysis import detect_orfs
+
+analysis = detect_orfs("AAAATGAAATAACCC")
+
+analysis.count                  # 1
+analysis.incomplete_start_count # 0
+orf = analysis.orfs[0]
+orf.identifier                  # ORF+1.1
+orf.dna_sequence                # ATGAAATAA
+orf.protein_sequence            # MK
+orf.signed_frame                # +1
+orf.start, orf.stop             # 3, 12  (0-based, half-open)
+orf.coordinates_text            # 4..12  (1-based, inclusive)
+orf.length                      # 9 nt, including the stop codon
+orf.protein_length              # 2 aa, stop excluded
+analysis.to_dataframe()
+```
+
+### What counts as an ORF
+
+SeqSense reports **complete** ORFs: a literal `ATG` start codon followed, in
+the same reading frame, by the first literal `TAA`, `TAG` or `TGA` stop codon.
+The search covers all six frames — +1, +2 and +3 on the forward strand, and
+-1, -2 and -3 on the reverse strand through its reverse complement.
+
+- **Every ATG is evaluated separately.** A nested in-frame ATG produces its own
+  ORF sharing the outer ORF's stop codon, and an ATG after a stop starts
+  another ORF in the same frame.
+- **Incomplete starts are not ORFs.** An ATG with no downstream in-frame stop
+  codon is counted in `incomplete_start_count` so the interface can explain an
+  empty result, but it is never reported as a complete ORF.
+- **Translation uses the standard genetic code** (NCBI table 1) through
+  Biopython. The start methionine is included and the terminal stop codon is
+  removed, so `protein_length == length // 3 - 1`.
+
+### Coordinate conventions
+
+Internally, `ORF.start` and `ORF.stop` are **zero-based and half-open** on the
+input forward sequence, so `length == stop - start` and a forward ORF satisfies
+`dna_sequence == sequence[start:stop]`.
+
+Reverse-strand coordinates also refer to the **input forward sequence**, not to
+the reverse complement: a reverse ORF's DNA is
+`reverse_complement(sequence[start:stop])`, and its 5' end is the input base at
+`stop - 1`. The conversion from reverse-complement indices is done once, in
+`src/orf_analysis.py`.
+
+The interface shows **one-based, inclusive** coordinates, as biologists write
+them: `start_1based = start + 1` and `stop_1based = stop`.
+
+### Ambiguous nucleotides
+
+IUPAC codes are preserved and never resolved. A triplet must be exactly `ATG`
+to start or exactly `TAA`/`TAG`/`TGA` to stop, so `NTG` or `TAR` is never a
+definite start or stop. Biopython translates an ambiguous codon to a single
+amino acid only when every possible expansion agrees (for example `GCN` to
+alanine); otherwise the residue is `X`. A codon such as `TAR` is compatible
+only with stop codons, but because it did not actually end the ORF it is shown
+as `X`, not as a misleading `*`.
+
 ## Project structure
 
 ```
@@ -399,10 +465,13 @@ seqsense/
 │   ├── gc_analysis.py         Overall GC and sliding-window GC profile
 │   ├── gc_plot.py             Matplotlib line chart for the GC profile
 │   ├── nucleotide_analysis.py A/T/G/C counts, percentages, frequency table
+│   ├── orf_analysis.py        Six-frame ORF detection, coordinates, translation
+│   ├── orf_plot.py            Matplotlib six-frame ORF map
 │   ├── sequence_loader.py     FASTA/TXT/pasted input -> DNASequence
 │   ├── sequence_transformations.py Complement and reverse complement
 │   └── sequence_validator.py  Cleaning, IUPAC alphabet check, counts
 └── tests/
+    ├── test_app_orf_detection.py   ORF results from every input method
     ├── test_app_sequence_input.py  End-to-end input and analysis wiring
     ├── test_chart_theme.py    Palette values and contrast checks
     ├── test_environment.py    Environment and example-data checks
@@ -410,13 +479,15 @@ seqsense/
     ├── test_gc_analysis.py
     ├── test_gc_plot.py
     ├── test_nucleotide_analysis.py
+    ├── test_orf_analysis.py
+    ├── test_orf_plot.py
     ├── test_sequence_loader.py
     ├── test_sequence_transformations.py
     └── test_sequence_validator.py
 ```
 
-Later phases add one module per responsibility inside `src/` (ORF detection,
-report generation) with a matching test file in `tests/`.
+Later phases add one module per responsibility inside `src/` (report
+generation) with a matching test file in `tests/`.
 
 ## Example data
 
@@ -425,7 +496,7 @@ project. It starts with `ATG`, ends with the stop codon `TAA`, contains no
 internal stop codons, and has a GC content of 51.8%. It is teaching data, not a
 real gene, and should not be cited as one.
 
-## Limitations (after Phase 5)
+## Limitations (after Phase 6)
 
 - The page analyses one selected record at a time. Multi-record FASTA files are
   available through the record selector, but there is no batch analysis across
@@ -433,8 +504,14 @@ real gene, and should not be cited as one.
 - Downloadable reports and export arrive in Phase 8.
 - FASTA parsing is via Biopython's strict `fasta` parser; `fasta-pearson`
   comment syntax (`;` lines) is not supported.
-- Nucleotide frequency, GC content and reverse complement are the only
-  analyses so far; ORF detection and export are still to come.
+- Nucleotide frequency, GC content, reverse complement and ORF detection are
+  the analyses so far; export is still to come.
+- ORF detection uses `ATG` as the only start codon and does not model
+  alternative starts (such as `GTG` or `TTG` in bacteria), ribosome-binding
+  sites, promoters, splicing or coding-sequence scores. A reported ORF is a
+  candidate coding region, not a confirmed gene.
+- Ambiguous codons are translated as `X` when their expansions disagree; they
+  are never resolved into a specific base or amino acid.
 - GC content describes base composition only. It does not test for GC skew,
   isochores or selection pressure, and the window profile is a fixed-size scan
   with no smoothing or segmentation.
@@ -443,5 +520,5 @@ real gene, and should not be cited as one.
 
 ## Roadmap
 
-Six-frame ORF detection with documented coordinate rules, the full dashboard,
-CSV/TXT/FASTA/consolidated exports, a full test pass, and final documentation.
+The full Streamlit dashboard, CSV/TXT/FASTA/consolidated exports, a full test
+pass, and final documentation.

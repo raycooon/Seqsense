@@ -19,6 +19,8 @@ from src.frequency_plot import build_frequency_bar_chart
 from src.gc_analysis import analyse_gc_content
 from src.gc_plot import build_gc_profile_chart
 from src.nucleotide_analysis import analyse_nucleotide_frequency
+from src.orf_analysis import detect_orfs
+from src.orf_plot import build_orf_map_chart
 from src.sequence_loader import (
     SequenceLoadingError,
     load_pasted_sequences,
@@ -203,8 +205,8 @@ PHASES = [
     ("3", "Nucleotide frequency analysis", "done"),
     ("4", "GC content analysis", "done"),
     ("5", "Reverse complement", "done"),
-    ("6", "Open reading frame detection", "next"),
-    ("7", "Streamlit interface", "planned"),
+    ("6", "Open reading frame detection", "done"),
+    ("7", "Streamlit interface", "next"),
     ("8", "Export and reporting", "planned"),
     ("9", "Testing and optimisation", "planned"),
     ("10", "Documentation and finalisation", "planned"),
@@ -214,7 +216,7 @@ STATUS_ICONS = {"done": "✅", "next": "▶️", "planned": "·"}
 
 with st.sidebar:
     st.header("Project roadmap")
-    st.caption(f"Version {APP_VERSION} — Phase 5 of 10")
+    st.caption(f"Version {APP_VERSION} — Phase 6 of 10")
     for number, title, status in PHASES:
         st.markdown(f"{STATUS_ICONS[status]} **Phase {number}** — {title}")
     st.divider()
@@ -405,6 +407,136 @@ else:
         "specific base."
     )
 
+    # --- Phase 6: open reading frames --------------------------------------
+    # Detection, coordinates and translation all live in
+    # src/orf_analysis.py; this section only presents the finished objects.
+    st.subheader("Open Reading Frame Detection")
+    st.write(
+        "An open reading frame (ORF) is a stretch of DNA that starts with the "
+        "start codon **ATG** and ends at the first in-frame stop codon "
+        "(**TAA**, **TAG** or **TGA**). Because codons are triplets, each "
+        "strand has three possible reading frames — six in total. ORFs are "
+        "candidate protein-coding regions: they show where a protein could "
+        "be encoded, not proof that a gene is switched on."
+    )
+
+    with st.expander("How SeqSense detects and reports ORFs"):
+        st.markdown(
+            """
+- **Complete ORFs only.** A start codon with no downstream in-frame stop codon is *incomplete*: it is counted, but never reported as an ORF.
+- **Every ATG is considered.** An ORF nested inside another ORF is reported separately, and a new ATG after a stop codon starts another ORF in the same frame.
+- **Standard genetic code (NCBI table 1).** Translation is done by Biopython. The start methionine is included and the terminal stop codon is removed, so protein length is `nucleotide length / 3 - 1`.
+- **Coordinates.** The page shows one-based inclusive positions, as biologists write them. Reverse-strand coordinates refer to the original input sequence, not to the reverse complement. Internally SeqSense uses zero-based half-open intervals and converts reverse coordinates once, in the analysis module.
+- **Ambiguous bases.** IUPAC codes are preserved and never resolved. A codon must be exactly `ATG` to start, or exactly `TAA`/`TAG`/`TGA` to stop; something like `NTG` or `TAR` is not a definite start or stop. Biopython gives a single amino acid only when every possible expansion agrees, otherwise `X`.
+"""
+        )
+
+    active_orfs = detect_orfs(active_sequence.sequence)
+
+    orf_count, forward_count, reverse_count, longest_count = st.columns(4)
+    orf_count.metric("ORFs found", str(active_orfs.count))
+    forward_count.metric("Forward strand", str(len(active_orfs.forward_orfs)))
+    reverse_count.metric("Reverse strand", str(len(active_orfs.reverse_orfs)))
+    longest_orf = active_orfs.longest_orf
+    longest_count.metric(
+        "Longest ORF",
+        "none" if longest_orf is None else f"{longest_orf.length} nt",
+        help="Nucleotide length including the stop codon.",
+    )
+
+    # The map accepts an analysis with no ORFs on purpose: six empty tracks
+    # show that every frame was searched.
+    st.pyplot(
+        build_orf_map_chart(
+            active_orfs,
+            title=f"{active_sequence.identifier} — six-frame ORF map",
+            theme=chart_theme,
+        )
+    )
+
+    if not active_orfs.has_orfs:
+        st.info(
+            "No complete open reading frames were found in the six reading "
+            "frames. Every ORF needs an ATG followed by an in-frame TAA, TAG "
+            "or TGA."
+        )
+        if active_orfs.incomplete_start_count:
+            st.caption(
+                f"{active_orfs.incomplete_start_count} start codon(s) had no "
+                "downstream in-frame stop codon. Those are incomplete ORFs, "
+                "so they are not reported here."
+            )
+    else:
+        if any(orf.has_ambiguous_bases for orf in active_orfs.orfs):
+            st.caption(
+                "One or more ORFs contain ambiguous bases. Their codons are "
+                "translated as X unless every possible expansion codes for "
+                "the same amino acid."
+            )
+
+        for strand_title, strand_frames in (
+            ("Forward strand (5' → 3')", active_orfs.forward_frames),
+            ("Reverse strand (5' → 3')", active_orfs.reverse_frames),
+        ):
+            strand_orf_count = sum(
+                len(reading_frame.orfs) for reading_frame in strand_frames
+            )
+            st.markdown(f"#### {strand_title}")
+            if strand_orf_count == 0:
+                st.caption("No complete ORFs on this strand.")
+                continue
+
+            for reading_frame in strand_frames:
+                if not reading_frame.orfs:
+                    continue
+                st.markdown(
+                    f"**Frame {reading_frame.signed_frame}** — "
+                    f"{len(reading_frame.orfs)} complete "
+                    f"ORF{'s' if len(reading_frame.orfs) != 1 else ''}"
+                )
+                for orf in reading_frame.orfs:
+                    with st.expander(
+                        f"{orf.identifier} — {orf.coordinates_text} · "
+                        f"{orf.length} nt · {orf.protein_length} aa"
+                    ):
+                        st.caption(
+                            f"Strand **{orf.strand}** · frame "
+                            f"**{orf.signed_frame}** · one-based inclusive "
+                            f"positions **{orf.start_1based}–"
+                            f"{orf.stop_1based}** (internal 0-based "
+                            f"half-open interval {orf.start}–{orf.stop})."
+                        )
+                        dna_column, protein_column = st.columns(2)
+                        with dna_column:
+                            st.markdown("**DNA (5' → 3')**")
+                            st.code(orf.dna_sequence, language=None)
+                            st.caption(
+                                f"{orf.length} nt including the stop codon."
+                            )
+                        with protein_column:
+                            st.markdown("**Protein**")
+                            st.code(orf.protein_sequence, language=None)
+                            st.caption(
+                                f"{orf.protein_length} aa; start methionine "
+                                "included, terminal stop removed."
+                            )
+                        if orf.has_ambiguous_bases:
+                            st.caption(
+                                f"{orf.ambiguous_codon_count} codon(s) "
+                                "contain ambiguous bases, shown as X when "
+                                "the possible expansions disagree."
+                            )
+
+        with st.expander("All ORFs as a table"):
+            st.dataframe(active_orfs.to_dataframe(), hide_index=True)
+
+    st.caption(
+        "Only complete ATG-to-stop ORFs are reported. Coordinates are "
+        "one-based and inclusive and always refer to the input forward "
+        "sequence, including for reverse-strand ORFs; internally the analysis "
+        "uses zero-based half-open intervals."
+    )
+
 # --- What this phase delivers ----------------------------------------------
 st.subheader("What works so far")
 st.markdown(
@@ -417,10 +549,12 @@ st.markdown(
 - `src/gc_plot.py` — Matplotlib line chart of GC content along the sequence
 - `src/chart_theme.py` — light/dark palettes shared by both charts
 - `src/sequence_transformations.py` — complement and reverse complement via Biopython
+- `src/orf_analysis.py` — six-frame ORF detection, coordinates and translation
+- `src/orf_plot.py` — Matplotlib six-frame ORF map
 - Interactive input on this page — paste, FASTA upload or TXT upload, with multi-record selection
 - Pinned dependencies in `requirements.txt`
 - Example FASTA record in `data/example.fasta`
-- Automated tests: `python -m pytest tests` (315 tests)
+- Automated tests: `python -m pytest tests` (390 tests)
 - This Streamlit page, launched with `streamlit run app.py`
 """
 )
@@ -438,8 +572,13 @@ with st.expander("Try the analysis in Python"):
         "\n"
         "gc = analyse_gc_content(sequence.sequence, window_size=20, step_size=10)\n"
         "print(gc.gc_percentage)\n"
-        "print(gc.to_dataframe())",
+        "print(gc.to_dataframe())\n"
+        "\n"
+        "from src.orf_analysis import detect_orfs\n"
+        "orfs = detect_orfs(sequence.sequence)\n"
+        "print(orfs.count)\n"
+        "print(orfs.to_dataframe())",
         language="python",
     )
 
-st.info("Phase 6 adds open reading frame detection.")
+st.info("Phase 7 will build out the full Streamlit interface.")
