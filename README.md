@@ -294,7 +294,10 @@ figure.savefig("reports/gc_profile.png", dpi=150)
 Both chart modules accept `theme="light"` (the default) or `theme="dark"`, and
 `src/chart_theme.py` holds the palettes. The Streamlit page reads the active
 theme from `st.context.theme` and passes it to the charts, so a dark page gets
-light text and a lightened accent instead of a white chart card.
+light text and a lightened accent instead of a white chart card. The header
+tagline is styled with an inherited text colour at reduced opacity, so it
+follows whichever theme is active (including the first run, before Streamlit
+reports the theme) instead of being a fixed grey.
 
 The figure and axes backgrounds are **transparent** by design: the page
 background shows through, which avoids guessing Streamlit's exact background

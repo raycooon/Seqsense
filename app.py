@@ -47,13 +47,18 @@ st.set_page_config(
 
 # A little CSS keeps the page closer to a scientific tool than the default
 # Streamlit template. Keep this small and easy to maintain.
+#
+# The tagline inherits Streamlit's text colour instead of using a fixed grey, so
+# it stays readable in both the light and the dark theme. The reduced opacity
+# keeps the muted look of the original #5A6673 without hard-coding a colour that
+# only works on a white page.
 st.markdown(
     """
     <style>
       .block-container { padding-top: 2.5rem; max-width: 1100px; }
       .seqsense-brand { font-size: 2.1rem; font-weight: 700; letter-spacing: -0.02em; }
       .seqsense-brand span { color: #2E7D6F; }
-      .seqsense-tagline { color: #5A6673; margin-top: -0.1rem; }
+      .seqsense-tagline { color: inherit; opacity: 0.75; margin-top: -0.1rem; }
     </style>
     """,
     unsafe_allow_html=True,
