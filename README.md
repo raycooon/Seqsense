@@ -17,8 +17,8 @@ prediction.
 | 2 | Sequence input and validation | ✅ Complete |
 | 3 | Nucleotide frequency analysis | ✅ Complete |
 | 4 | GC content analysis | ✅ Complete |
-| 5 | Reverse complement | Next |
-| 6 | ORF detection (six frames) | Planned |
+| 5 | Reverse complement | ✅ Complete |
+| 6 | ORF detection (six frames) | Next |
 | 7 | Streamlit dashboard | Planned |
 | 8 | Export and reporting | Planned |
 | 9 | Testing and optimisation | Planned |
@@ -107,8 +107,9 @@ The suite is split by responsibility:
 | `test_gc_analysis.py` | Overall GC, denominator rules, window geometry, window validation |
 | `test_gc_plot.py` | GC profile line, gaps, reference line, axis limits, PNG rendering |
 | `test_chart_theme.py` | Light/dark palettes, unknown-name handling, colour contrast |
+| `test_sequence_transformations.py` | Complements, reverse complements, IUPAC pairs, normalisation |
 
-The suite currently holds **236 tests**.
+The suite currently holds **294 tests**.
 
 ## Sequence input and validation
 
@@ -305,6 +306,46 @@ colour and removes the card edge entirely. Exported PNGs therefore carry an
 alpha channel; flatten them with `figure.savefig(path, facecolor="white")` when
 an opaque image is wanted.
 
+## Reverse complement (Phase 5)
+
+```python
+from src.sequence_transformations import transform_sequence
+
+result = transform_sequence("  atg cgt\n  ")
+
+result.original            # ATGCGT
+result.complement          # TACGCA
+result.reverse_complement  # ACGCAT
+```
+
+`complement_sequence()` and `reverse_complement_sequence()` are also available
+when only one form is needed. All three helpers validate their input with the
+Phase 2 validator, so lowercase text and whitespace are accepted and invalid
+characters raise the usual errors.
+
+### Complement vs reverse complement
+
+DNA strands pair by the rules **A–T** and **G–C**. The *complement* is the
+partner strand written in the same left-to-right order. Because the two strands
+of a double helix run in opposite directions, the partner strand is normally
+written 5' to 3' in the other direction — that is the *reverse complement*.
+They are not the same string: for `ATGC` the complement is `TACG`, while the
+reverse complement is `GCAT`.
+
+- **Biopython performs the pairing.** `Seq.complement()` and
+  `Seq.reverse_complement()` already encode every IUPAC pair
+  (`R`↔`Y`, `K`↔`M`, `B`↔`V`, `D`↔`H`, and `S`/`W`/`N` with themselves), so
+  SeqSense does not keep a second hand-written substitution table.
+- **Output format is consistent:** uppercase, no whitespace, matching
+  `DNASequence.sequence`. Lowercase input is normalised, not echoed back in
+  mixed case.
+- **Ambiguity codes stay ambiguous.** An `N` complements to `N`; SeqSense never
+  guesses which base it stands for.
+- **Applying the reverse complement twice returns the normalised original**, a
+  property the tests check for canonical, lowercase and fully ambiguous input.
+- **Empty and invalid input behaves as elsewhere:** an empty sequence raises
+  `EmptySequenceError`, and a non-DNA character raises `InvalidSequenceError`.
+
 ## Project structure
 
 ```
@@ -325,6 +366,7 @@ seqsense/
 │   ├── gc_plot.py             Matplotlib line chart for the GC profile
 │   ├── nucleotide_analysis.py A/T/G/C counts, percentages, frequency table
 │   ├── sequence_loader.py     FASTA/TXT/pasted input -> DNASequence
+│   ├── sequence_transformations.py Complement and reverse complement
 │   └── sequence_validator.py  Cleaning, IUPAC alphabet check, counts
 └── tests/
     ├── test_chart_theme.py    Palette values and contrast checks
@@ -334,12 +376,12 @@ seqsense/
     ├── test_gc_plot.py
     ├── test_nucleotide_analysis.py
     ├── test_sequence_loader.py
+    ├── test_sequence_transformations.py
     └── test_sequence_validator.py
 ```
 
-Later phases add one module per responsibility inside `src/` (nucleotide
-analysis, GC analysis, reverse complement, ORF detection, report generation)
-with a matching test file in `tests/`.
+Later phases add one module per responsibility inside `src/` (ORF detection,
+report generation) with a matching test file in `tests/`.
 
 ## Example data
 
@@ -348,16 +390,17 @@ project. It starts with `ATG`, ends with the stop codon `TAA`, contains no
 internal stop codons, and has a GC content of 51.8%. It is teaching data, not a
 real gene, and should not be cited as one.
 
-## Limitations (after Phase 4)
+## Limitations (after Phase 5)
 
-- Loading, validation, nucleotide frequency and GC analysis exist, but `app.py`
-  does not yet offer file upload or a paste box; the page demonstrates the
-  analyses with the bundled example only. Those controls arrive in Phase 7.
+- Loading, validation, nucleotide frequency, GC analysis and reverse complement
+  exist, but `app.py` does not yet offer file upload or a paste box; the page
+  demonstrates the analyses with the bundled example only. Those controls
+  arrive in Phase 7.
 - One sequence per analysis. Multi-record FASTA files are rejected, not sampled.
 - FASTA parsing is via Biopython's strict `fasta` parser; `fasta-pearson`
   comment syntax (`;` lines) is not supported.
-- Nucleotide frequency and GC content are the only analyses so far; reverse
-  complement and ORFs are still to come, and there is no export yet.
+- Nucleotide frequency, GC content and reverse complement are the only
+  analyses so far; ORF detection and export are still to come.
 - GC content describes base composition only. It does not test for GC skew,
   isochores or selection pressure, and the window profile is a fixed-size scan
   with no smoothing or segmentation.
@@ -366,6 +409,5 @@ real gene, and should not be cited as one.
 
 ## Roadmap
 
-Reverse complement, six-frame ORF detection with
-documented coordinate rules, the full dashboard, CSV/TXT/FASTA/consolidated
-exports, a full test pass, and final documentation.
+Six-frame ORF detection with documented coordinate rules, the full dashboard,
+CSV/TXT/FASTA/consolidated exports, a full test pass, and final documentation.

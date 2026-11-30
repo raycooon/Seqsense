@@ -20,6 +20,7 @@ from src.gc_analysis import analyse_gc_content
 from src.gc_plot import build_gc_profile_chart
 from src.nucleotide_analysis import analyse_nucleotide_frequency
 from src.sequence_loader import SequenceLoadingError, load_sequence_from_path
+from src.sequence_transformations import transform_sequence
 from src.sequence_validator import SequenceValidationError
 
 APP_VERSION = "0.1.0"
@@ -85,8 +86,8 @@ PHASES = [
     ("2", "Sequence input and validation", "done"),
     ("3", "Nucleotide frequency analysis", "done"),
     ("4", "GC content analysis", "done"),
-    ("5", "Reverse complement", "next"),
-    ("6", "Open reading frame detection", "planned"),
+    ("5", "Reverse complement", "done"),
+    ("6", "Open reading frame detection", "next"),
     ("7", "Streamlit interface", "planned"),
     ("8", "Export and reporting", "planned"),
     ("9", "Testing and optimisation", "planned"),
@@ -97,7 +98,7 @@ STATUS_ICONS = {"done": "✅", "next": "▶️", "planned": "·"}
 
 with st.sidebar:
     st.header("Project roadmap")
-    st.caption(f"Version {APP_VERSION} — Phase 4 of 10")
+    st.caption(f"Version {APP_VERSION} — Phase 5 of 10")
     for number, title, status in PHASES:
         st.markdown(f"{STATUS_ICONS[status]} **Phase {number}** — {title}")
     st.divider()
@@ -255,6 +256,42 @@ else:
     with st.expander("Window values"):
         st.dataframe(example_gc.to_dataframe(), hide_index=True)
 
+    # --- Phase 5 demo: reverse complement ----------------------------------
+    # The base-pairing rules and the Biopython calls live in
+    # src/sequence_transformations.py; the page only displays the strings.
+    st.subheader("Reverse complement")
+    st.write(
+        "DNA is double-stranded: A pairs with T and G pairs with C. The "
+        "complement is the partner strand written in the same order, and the "
+        "reverse complement is that partner strand read 5' to 3' the other "
+        "way — the standard way to write the second strand."
+    )
+
+    example_transformation = transform_sequence(example_sequence.sequence)
+
+    original_tab, complement_tab, reverse_tab = st.tabs(
+        ["Original", "Complement", "Reverse complement"]
+    )
+    with original_tab:
+        st.caption("The example sequence after cleaning and validation.")
+        st.code(example_transformation.original, language=None)
+    with complement_tab:
+        st.caption("A pairs with T, G pairs with C; the order is unchanged.")
+        st.code(example_transformation.complement, language=None)
+    with reverse_tab:
+        st.caption(
+            "The same partner strand read in the opposite direction, and the "
+            "form usually shown for the second strand of a double helix."
+        )
+        st.code(example_transformation.reverse_complement, language=None)
+
+    st.caption(
+        "Lowercase input is uppercased, so the output always uses one format. "
+        "IUPAC ambiguity codes are complemented too (R↔Y, K↔M, B↔V, D↔H, "
+        "S, W and N pair with themselves) rather than being resolved into a "
+        "specific base."
+    )
+
 # --- What this phase delivers ----------------------------------------------
 st.subheader("What works so far")
 st.markdown(
@@ -266,9 +303,10 @@ st.markdown(
 - `src/gc_analysis.py` — overall GC and a configurable sliding-window GC profile
 - `src/gc_plot.py` — Matplotlib line chart of GC content along the sequence
 - `src/chart_theme.py` — light/dark palettes shared by both charts
+- `src/sequence_transformations.py` — complement and reverse complement via Biopython
 - Pinned dependencies in `requirements.txt`
 - Example FASTA record in `data/example.fasta`
-- Automated tests: `python -m pytest tests` (236 tests)
+- Automated tests: `python -m pytest tests` (294 tests)
 - This Streamlit page, launched with `streamlit run app.py`
 """
 )
@@ -291,6 +329,6 @@ with st.expander("Try the analysis in Python"):
     )
 
 st.info(
-    "Phase 5 adds reverse complement analysis. Upload controls arrive with "
+    "Phase 6 adds open reading frame detection. Upload controls arrive with "
     "the full interface in Phase 7."
 )
