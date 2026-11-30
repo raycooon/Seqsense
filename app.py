@@ -107,23 +107,29 @@ input_method = st.radio(
     horizontal=True,
 )
 
-if input_method == INPUT_PASTE:
-    pasted_text = st.text_area(
-        "Paste a DNA sequence",
-        placeholder="For example: ATGCCA",
-        height=120,
-    )
-    uploaded_file = None
-elif input_method == INPUT_FASTA:
-    pasted_text = ""
-    uploaded_file = st.file_uploader(
-        "Choose a FASTA file", type=["fasta", "fa", "fna"]
-    )
-else:
-    pasted_text = ""
-    uploaded_file = st.file_uploader("Choose a TXT file", type=["txt"])
+# A form makes the submit button read the current text area or upload, even
+# if the browser has not committed the field on its own yet. The radio stays
+# outside so switching input methods still redraws the matching control.
+with st.form("sequence_input", border=False):
+    if input_method == INPUT_PASTE:
+        pasted_text = st.text_area(
+            "Paste a DNA sequence",
+            placeholder="For example: ATGCCA",
+            height=120,
+        )
+        uploaded_file = None
+    elif input_method == INPUT_FASTA:
+        pasted_text = ""
+        uploaded_file = st.file_uploader(
+            "Choose a FASTA file", type=["fasta", "fa", "fna"]
+        )
+    else:
+        pasted_text = ""
+        uploaded_file = st.file_uploader("Choose a TXT file", type=["txt"])
 
-if st.button("Analyse Sequence", type="primary"):
+    submitted = st.form_submit_button("Analyse Sequence", type="primary")
+
+if submitted:
     try:
         if input_method == INPUT_PASTE:
             records = load_pasted_sequences(pasted_text)

@@ -82,7 +82,9 @@ def test_bundled_example_is_the_default_before_any_submission() -> None:
 
 def test_pasted_sequence_updates_every_analysis_section() -> None:
     app = start_app()
-    app.text_area[0].set_value(SEQUENCE).run()
+    # Form widgets are sent when the form is submitted, so set and submit in
+    # one step, exactly as a reader clicking the button does.
+    app.text_area[0].set_value(SEQUENCE)
     analyse(app)
 
     assert not app.exception
@@ -107,10 +109,10 @@ def test_pasted_sequence_updates_every_analysis_section() -> None:
 
 def test_invalid_sequence_shows_an_error_and_keeps_the_previous_analysis() -> None:
     app = start_app()
-    app.text_area[0].set_value(SEQUENCE).run()
+    app.text_area[0].set_value(SEQUENCE)
     analyse(app)
 
-    app.text_area[0].set_value("ATGX").run()
+    app.text_area[0].set_value("ATGX")
     analyse(app)
 
     errors = " ".join(element.value for element in app.error)
@@ -125,7 +127,7 @@ def test_invalid_sequence_shows_an_error_and_keeps_the_previous_analysis() -> No
 
 def test_empty_paste_shows_a_meaningful_error() -> None:
     app = start_app()
-    app.text_area[0].set_value("   \n\t ").run()
+    app.text_area[0].set_value("   \n\t ")
     analyse(app)
 
     errors = " ".join(element.value for element in app.error)
@@ -137,7 +139,7 @@ def test_empty_paste_shows_a_meaningful_error() -> None:
 def test_fasta_upload_offers_every_record_and_switching_updates_all_sections() -> None:
     app = start_app()
     app.radio[0].set_value(FASTA_MODE).run()
-    app.file_uploader[0].upload("multi.fasta", MULTI_RECORD_FASTA).run()
+    app.file_uploader[0].upload("multi.fasta", MULTI_RECORD_FASTA)
     analyse(app)
 
     assert not app.exception
@@ -176,7 +178,7 @@ def test_fasta_upload_offers_every_record_and_switching_updates_all_sections() -
 def test_txt_upload_uses_the_file_name_as_identifier() -> None:
     app = start_app()
     app.radio[0].set_value(TXT_MODE).run()
-    app.file_uploader[0].upload("my_dna.txt", SEQUENCE.encode()).run()
+    app.file_uploader[0].upload("my_dna.txt", SEQUENCE.encode())
     analyse(app)
 
     assert not app.exception
@@ -201,10 +203,10 @@ def test_analyse_without_a_file_explains_what_is_missing() -> None:
 
 def test_new_submission_replaces_the_previous_sequence() -> None:
     app = start_app()
-    app.text_area[0].set_value(SEQUENCE).run()
+    app.text_area[0].set_value(SEQUENCE)
     analyse(app)
 
-    app.text_area[0].set_value("GGCC").run()
+    app.text_area[0].set_value("GGCC")
     analyse(app)
 
     assert metric_value(app, "Selected sequence length") == "4 nt"
@@ -217,7 +219,7 @@ def test_new_submission_replaces_the_previous_sequence() -> None:
 
 def test_selected_sequence_survives_a_slider_change() -> None:
     app = start_app()
-    app.text_area[0].set_value("ATGCCAATGCCA").run()
+    app.text_area[0].set_value("ATGCCAATGCCA")
     analyse(app)
 
     app.slider[0].set_value(3).run()
