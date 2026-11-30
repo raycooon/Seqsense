@@ -108,8 +108,9 @@ The suite is split by responsibility:
 | `test_gc_plot.py` | GC profile line, gaps, reference line, axis limits, PNG rendering |
 | `test_chart_theme.py` | Light/dark palettes, unknown-name handling, colour contrast |
 | `test_sequence_transformations.py` | Complements, reverse complements, IUPAC pairs, normalisation |
+| `test_app_sequence_input.py` | Paste/FASTA/TXT input, record switching, error retention, analysis wiring |
 
-The suite currently holds **294 tests**.
+The suite currently holds **315 tests**.
 
 ## Sequence input and validation
 
@@ -134,8 +135,10 @@ print(record.length)        # 114
 - **File types:** `.fasta`, `.fa`, `.fna`, `.fas` and `.txt` (case-insensitive).
 - **TXT flexibility:** if the first non-blank line of a `.txt` file starts with
   `>`, the file is parsed as FASTA.
-- **One sequence at a time:** a FASTA file with several records raises an error
-  instead of silently using the first one.
+- **Multiple FASTA records:** the page reads every record and offers them in a
+  selector; the analyses always run on one selected record at a time. The
+  original single-sequence loader helpers still raise
+  `MultipleFastaRecordsError` instead of silently using the first record.
 - **Alphabet:** `A`, `C`, `G`, `T` plus the IUPAC ambiguity codes
   `N R Y S W K M B D H V`. Ambiguous codes are accepted and counted separately.
 - **No silent substitution:** invalid characters are reported with 1-based
@@ -160,6 +163,37 @@ Every error is a `ValueError`, so the interface can catch them uniformly:
 | `MalformedFastaError` | FASTA text is headerless, has an empty header, or confuses Biopython |
 | `MultipleFastaRecordsError` | More than one FASTA record is present |
 | `SequenceLoadingError` | The file is missing, unreadable or not UTF-8 |
+
+## Interactive sequence input
+
+The page has a **DNA Sequence Input** section directly below the header:
+
+1. Choose **Paste sequence**, **Upload FASTA (.fasta, .fa, .fna)** or
+   **Upload TXT (.txt)**.
+2. Paste the sequence or choose the file.
+3. Select **Analyse Sequence**.
+
+The submitted sequences are kept in Streamlit session state, so changing the
+selected FASTA record, moving a GC slider or switching a tab does not discard
+them. When a file contains several FASTA records, a **Sequence record** selector
+lists each one with its original identifier and length. Every analysis below —
+nucleotide frequency, GC content, sliding-window GC, complement and reverse
+complement — is recalculated from the active selection.
+
+Invalid input is rejected by the Phase 2 validator: the page shows the error and
+keeps the previously active sequence on screen, so a bad edit never wipes a
+valid analysis. Before anything is submitted, the bundled `data/example.fasta`
+record is used as the demonstration.
+
+```python
+from src.sequence_loader import load_sequences_from_file_bytes
+
+records = load_sequences_from_file_bytes(file_bytes, "multi.fasta")
+records[0].identifier   # identifier preserved from the FASTA header
+```
+
+No sequence parsing or biology is written in `app.py`; the page calls the
+loader and the Phase 3–5 analysis modules.
 
 ## Nucleotide frequency analysis (Phase 3)
 
@@ -350,7 +384,7 @@ reverse complement is `GCAT`.
 
 ```
 seqsense/
-├── app.py                     Streamlit entry point (shell until Phase 7)
+├── app.py                     Streamlit entry point and interactive input
 ├── requirements.txt           Pinned dependencies
 ├── README.md                  This file
 ├── .gitignore                 Excludes .venv, caches and generated reports
@@ -369,6 +403,7 @@ seqsense/
 │   ├── sequence_transformations.py Complement and reverse complement
 │   └── sequence_validator.py  Cleaning, IUPAC alphabet check, counts
 └── tests/
+    ├── test_app_sequence_input.py  End-to-end input and analysis wiring
     ├── test_chart_theme.py    Palette values and contrast checks
     ├── test_environment.py    Environment and example-data checks
     ├── test_frequency_plot.py
@@ -392,11 +427,10 @@ real gene, and should not be cited as one.
 
 ## Limitations (after Phase 5)
 
-- Loading, validation, nucleotide frequency, GC analysis and reverse complement
-  exist, but `app.py` does not yet offer file upload or a paste box; the page
-  demonstrates the analyses with the bundled example only. Those controls
-  arrive in Phase 7.
-- One sequence per analysis. Multi-record FASTA files are rejected, not sampled.
+- The page analyses one selected record at a time. Multi-record FASTA files are
+  available through the record selector, but there is no batch analysis across
+  records.
+- Downloadable reports and export arrive in Phase 8.
 - FASTA parsing is via Biopython's strict `fasta` parser; `fasta-pearson`
   comment syntax (`;` lines) is not supported.
 - Nucleotide frequency, GC content and reverse complement are the only

@@ -149,6 +149,10 @@ def build_gc_profile_chart(
 
     # Window starts are nucleotide indices, so fractional ticks are meaningless.
     axes.xaxis.set_major_locator(MaxNLocator(integer=True))
+    # A single window spans less than one nucleotide, so the automatic locator
+    # falls back to fractional ticks. Use the one real start position instead.
+    if len(starts) == 1:
+        axes.set_xticks(starts)
 
     axes.yaxis.grid(True, color=palette.grid, alpha=0.4)
     axes.set_axisbelow(True)

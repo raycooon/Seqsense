@@ -19,7 +19,12 @@ from src.frequency_plot import build_frequency_bar_chart
 from src.gc_analysis import analyse_gc_content
 from src.gc_plot import build_gc_profile_chart
 from src.nucleotide_analysis import analyse_nucleotide_frequency
-from src.sequence_loader import SequenceLoadingError, load_sequence_from_path
+from src.sequence_loader import (
+    SequenceLoadingError,
+    load_pasted_sequences,
+    load_sequence_from_path,
+    load_sequences_from_file_bytes,
+)
 from src.sequence_transformations import transform_sequence
 from src.sequence_validator import SequenceValidationError
 
@@ -75,6 +80,111 @@ st.markdown(
     "analysis — built with Python, Biopython and Streamlit.</div>",
     unsafe_allow_html=True,
 )
+
+# --- DNA sequence input -----------------------------------------------------
+# This section only collects text or uploaded bytes and hands them to
+# src/sequence_loader.py. Validation and all biological work stay out of the
+# interface; the loader raises the same Phase 2 errors used everywhere else.
+st.subheader("DNA Sequence Input")
+st.write(
+    "Paste a sequence or upload a FASTA/TXT file, then choose **Analyse "
+    "Sequence**. Until a sequence is submitted, the analyses below use the "
+    "bundled example record."
+)
+
+# The submitted records live in session state so widget interactions (choosing
+# a record, moving a slider, switching tabs) do not throw the sequence away.
+if "custom_records" not in st.session_state:
+    st.session_state.custom_records = []
+
+INPUT_PASTE = "Paste sequence"
+INPUT_FASTA = "Upload FASTA (.fasta, .fa, .fna)"
+INPUT_TXT = "Upload TXT (.txt)"
+
+input_method = st.radio(
+    "Input method",
+    (INPUT_PASTE, INPUT_FASTA, INPUT_TXT),
+    horizontal=True,
+)
+
+if input_method == INPUT_PASTE:
+    pasted_text = st.text_area(
+        "Paste a DNA sequence",
+        placeholder="For example: ATGCCA",
+        height=120,
+    )
+    uploaded_file = None
+elif input_method == INPUT_FASTA:
+    pasted_text = ""
+    uploaded_file = st.file_uploader(
+        "Choose a FASTA file", type=["fasta", "fa", "fna"]
+    )
+else:
+    pasted_text = ""
+    uploaded_file = st.file_uploader("Choose a TXT file", type=["txt"])
+
+if st.button("Analyse Sequence", type="primary"):
+    try:
+        if input_method == INPUT_PASTE:
+            records = load_pasted_sequences(pasted_text)
+        elif uploaded_file is None:
+            raise SequenceLoadingError(
+                "Choose a file to upload before analysing."
+            )
+        else:
+            records = load_sequences_from_file_bytes(
+                uploaded_file.getvalue(), uploaded_file.name
+            )
+    except (SequenceLoadingError, SequenceValidationError) as error:
+        # On failure the previous selection stays active, so a bad edit never
+        # wipes the analyses the reader was looking at.
+        st.error(f"Could not analyse the sequence: {error}")
+    else:
+        st.session_state.custom_records = list(records)
+        # A new file may use different identifiers, so reset the record
+        # selector instead of leaving a stale choice behind.
+        st.session_state.pop("record_choice", None)
+        st.success(
+            f"Loaded {len(records)} sequence"
+            f"{'s' if len(records) != 1 else ''}."
+        )
+
+# Show which submitted record is active. The bundled example is only the
+# fallback when nothing has been submitted yet.
+custom_records = st.session_state.custom_records
+if custom_records:
+    if len(custom_records) > 1:
+        record_labels = [
+            f"Record {position}: {record.identifier} ({record.length} nt)"
+            for position, record in enumerate(custom_records, start=1)
+        ]
+        chosen_label = st.selectbox(
+            "Sequence record",
+            record_labels,
+            key="record_choice",
+            help="This file contains several records. Choose the one to analyse.",
+        )
+        active_sequence = custom_records[record_labels.index(chosen_label)]
+    else:
+        active_sequence = custom_records[0]
+
+    st.metric("Selected sequence length", f"{active_sequence.length} nt")
+    st.caption(
+        f"**{active_sequence.identifier}** — {active_sequence.description} "
+        f"({active_sequence.source_format.upper()} input)"
+    )
+    st.code(active_sequence.sequence, language=None)
+else:
+    st.caption(
+        "No custom sequence submitted yet — the analyses below use the bundled "
+        "example record."
+    )
+    try:
+        active_sequence = load_sequence_from_path(EXAMPLE_SEQUENCE_PATH)
+    except (SequenceLoadingError, SequenceValidationError) as error:
+        # Never hide a broken example file behind an empty table.
+        active_sequence = None
+        example_error = error
 
 st.divider()
 
@@ -143,32 +253,29 @@ else:
 # and percentage is calculated in src/nucleotide_analysis.py.
 st.subheader("Nucleotide frequency")
 st.write(
-    "Phase 3 counts each base in a validated sequence and reports its share of "
-    "the sequence. This demo uses the bundled example FASTA record."
+    "Phase 3 counts each base in the active sequence and reports its share of "
+    "the sequence. The active sequence is the one submitted above, or the "
+    "bundled example before anything is submitted."
 )
 
-# Both demos below use the same loaded record, so the file is read once and a
-# broken example file is reported once instead of per section.
-try:
-    example_sequence = load_sequence_from_path(EXAMPLE_SEQUENCE_PATH)
-    example_frequency = analyse_nucleotide_frequency(example_sequence.sequence)
-except (SequenceLoadingError, SequenceValidationError) as error:
-    # Never hide a broken example file behind an empty table.
-    st.error(f"Could not analyse {EXAMPLE_SEQUENCE_PATH}: {error}")
+if active_sequence is None:
+    # Only reachable when the bundled example file is missing or broken.
+    st.error(f"Could not analyse {EXAMPLE_SEQUENCE_PATH}: {example_error}")
 else:
+    active_frequency = analyse_nucleotide_frequency(active_sequence.sequence)
     # Match the page theme so the charts never render a white card on a dark
     # background. See src/chart_theme.py.
     chart_theme = active_chart_theme()
 
     table_column, chart_column = st.columns([1, 1.3])
     with table_column:
-        st.metric("Sequence length", f"{example_frequency.length} nt")
-        st.dataframe(example_frequency.to_dataframe(), hide_index=True)
+        st.metric("Sequence length", f"{active_frequency.length} nt")
+        st.dataframe(active_frequency.to_dataframe(), hide_index=True)
     with chart_column:
         st.pyplot(
             build_frequency_bar_chart(
-                example_frequency,
-                title=f"{example_sequence.identifier} — nucleotide frequency",
+                active_frequency,
+                title=f"{active_sequence.identifier} — nucleotide frequency",
                 theme=chart_theme,
             )
         )
@@ -192,8 +299,8 @@ else:
     window_size = window_control.slider(
         "Window size (nt)",
         min_value=1,
-        max_value=example_frequency.length,
-        value=min(20, example_frequency.length),
+        max_value=active_frequency.length,
+        value=min(20, active_frequency.length),
         help="Number of nucleotides measured in each window.",
     )
     step_size = step_control.slider(
@@ -207,8 +314,8 @@ else:
         ),
     )
 
-    example_gc = analyse_gc_content(
-        example_sequence.sequence, window_size=window_size, step_size=step_size
+    active_gc = analyse_gc_content(
+        active_sequence.sequence, window_size=window_size, step_size=step_size
     )
 
     gc_metric, count_metric, window_metric = st.columns(3)
@@ -216,8 +323,8 @@ else:
         "Overall GC content",
         (
             "undefined"
-            if example_gc.gc_percentage is None
-            else f"{example_gc.gc_percentage:.2f} %"
+            if active_gc.gc_percentage is None
+            else f"{active_gc.gc_percentage:.2f} %"
         ),
         help=(
             "G + C divided by A + T + G + C. Ambiguous IUPAC codes are left "
@@ -225,24 +332,24 @@ else:
         ),
     )
     count_metric.metric(
-        "G + C bases", f"{example_gc.gc_count} of {example_gc.canonical_count} nt"
+        "G + C bases", f"{active_gc.gc_count} of {active_gc.canonical_count} nt"
     )
-    window_metric.metric("Windows analysed", str(len(example_gc.windows)))
+    window_metric.metric("Windows analysed", str(len(active_gc.windows)))
 
     st.pyplot(
         build_gc_profile_chart(
-            example_gc,
+            active_gc,
             title=(
-                f"{example_sequence.identifier} — GC content "
+                f"{active_sequence.identifier} — GC content "
                 f"(window {window_size} nt, step {step_size} nt)"
             ),
             theme=chart_theme,
         )
     )
 
-    if example_gc.undefined_windows:
+    if active_gc.undefined_windows:
         st.warning(
-            f"{len(example_gc.undefined_windows)} window(s) contain no canonical "
+            f"{len(active_gc.undefined_windows)} window(s) contain no canonical "
             "bases. Their GC content is undefined, so they appear as gaps in "
             "the chart rather than as 0 %."
         )
@@ -254,7 +361,7 @@ else:
     )
 
     with st.expander("Window values"):
-        st.dataframe(example_gc.to_dataframe(), hide_index=True)
+        st.dataframe(active_gc.to_dataframe(), hide_index=True)
 
     # --- Phase 5 demo: reverse complement ----------------------------------
     # The base-pairing rules and the Biopython calls live in
@@ -267,23 +374,23 @@ else:
         "way — the standard way to write the second strand."
     )
 
-    example_transformation = transform_sequence(example_sequence.sequence)
+    active_transformation = transform_sequence(active_sequence.sequence)
 
     original_tab, complement_tab, reverse_tab = st.tabs(
         ["Original", "Complement", "Reverse complement"]
     )
     with original_tab:
         st.caption("The example sequence after cleaning and validation.")
-        st.code(example_transformation.original, language=None)
+        st.code(active_transformation.original, language=None)
     with complement_tab:
         st.caption("A pairs with T, G pairs with C; the order is unchanged.")
-        st.code(example_transformation.complement, language=None)
+        st.code(active_transformation.complement, language=None)
     with reverse_tab:
         st.caption(
             "The same partner strand read in the opposite direction, and the "
             "form usually shown for the second strand of a double helix."
         )
-        st.code(example_transformation.reverse_complement, language=None)
+        st.code(active_transformation.reverse_complement, language=None)
 
     st.caption(
         "Lowercase input is uppercased, so the output always uses one format. "
@@ -304,9 +411,10 @@ st.markdown(
 - `src/gc_plot.py` — Matplotlib line chart of GC content along the sequence
 - `src/chart_theme.py` — light/dark palettes shared by both charts
 - `src/sequence_transformations.py` — complement and reverse complement via Biopython
+- Interactive input on this page — paste, FASTA upload or TXT upload, with multi-record selection
 - Pinned dependencies in `requirements.txt`
 - Example FASTA record in `data/example.fasta`
-- Automated tests: `python -m pytest tests` (294 tests)
+- Automated tests: `python -m pytest tests` (315 tests)
 - This Streamlit page, launched with `streamlit run app.py`
 """
 )
@@ -328,7 +436,4 @@ with st.expander("Try the analysis in Python"):
         language="python",
     )
 
-st.info(
-    "Phase 6 adds open reading frame detection. Upload controls arrive with "
-    "the full interface in Phase 7."
-)
+st.info("Phase 6 adds open reading frame detection.")

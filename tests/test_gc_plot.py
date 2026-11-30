@@ -135,6 +135,8 @@ def test_single_window_can_be_plotted():
 
     assert list(axes.lines[0].get_xdata()) == [0]
     assert list(axes.lines[0].get_ydata()) == [100.0]
+    # One window must not produce fractional tick labels like -0.045.
+    assert list(axes.get_xticks()) == [0]
 
 
 def test_figure_can_be_rendered_to_png():

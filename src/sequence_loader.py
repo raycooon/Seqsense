@@ -13,9 +13,11 @@ Design decisions
 * FASTA is parsed with Biopython's ``SeqIO`` rather than with hand-written
   text splitting. ``SeqIO`` handles multi-line sequences, blank lines and
   record headers correctly.
-* SeqSense analyses **one sequence at a time**. A FASTA file with several
-  records raises an error instead of quietly using the first one, because
-  silently discarding records would hide part of the user's data.
+* A multi-record FASTA file is read as a **list of records**, so the interface
+  can let the reader choose which sequence to analyse. The older
+  single-sequence helpers still reject multiple records instead of quietly
+  using the first one, because silently discarding records would hide part of
+  the user's data.
 * TXT files may contain either a bare sequence or FASTA text. If the first
   non-blank line starts with ``>`` it is treated as FASTA, so a FASTA file
   saved with a ``.txt`` extension still works.
@@ -101,17 +103,20 @@ def _looks_like_fasta(content: str) -> bool:
     return False
 
 
-def parse_fasta_text(content: str) -> DNASequence:
-    """Parse exactly one FASTA record and validate its sequence.
+def parse_fasta_records(content: str) -> tuple[DNASequence, ...]:
+    """Parse every FASTA record in ``content`` and validate each sequence.
+
+    Records keep their file order, identifiers and descriptions, so the
+    interface can offer a choice without renaming anything. Each record is
+    validated independently; one bad record raises instead of being skipped.
 
     Raises
     ------
     MalformedFastaError
-        If no record is found, or Biopython reports a parsing problem.
-    MultipleFastaRecordsError
-        If the text contains more than one record.
+        If no record is found, a header has no identifier, or Biopython
+        reports a parsing problem.
     EmptySequenceError / InvalidSequenceError
-        If the record's sequence is empty or contains invalid letters.
+        If a record's sequence is empty or contains invalid letters.
     """
     # Biopython's "fasta" parser rejects blank lines before the first header,
     # even though such files are common. Leading whitespace carries no
@@ -153,6 +158,45 @@ def parse_fasta_text(content: str) -> DNASequence:
             "the sequence itself."
         )
 
+    parsed_records = []
+    for record in records:
+        # Biopython accepts a bare ">" header and gives the record an empty id.
+        # An unnamed record cannot be told apart in a record selector, so it is
+        # treated as malformed.
+        identifier = record.id.strip()
+        if not identifier:
+            raise MalformedFastaError(
+                "The FASTA header line has no identifier. Write an identifier "
+                "immediately after '>', for example '>my_sequence my description'."
+            )
+
+        result = validate_sequence(str(record.seq))
+        parsed_records.append(
+            DNASequence(
+                identifier=identifier,
+                description=record.description,
+                sequence=result.sequence,
+                source_format="fasta",
+            )
+        )
+
+    return tuple(parsed_records)
+
+
+def parse_fasta_text(content: str) -> DNASequence:
+    """Parse exactly one FASTA record and validate its sequence.
+
+    Raises
+    ------
+    MalformedFastaError
+        If no record is found, or Biopython reports a parsing problem.
+    MultipleFastaRecordsError
+        If the text contains more than one record.
+    EmptySequenceError / InvalidSequenceError
+        If the record's sequence is empty or contains invalid letters.
+    """
+    records = parse_fasta_records(content)
+
     if len(records) > 1:
         raise MultipleFastaRecordsError(
             f"Found {len(records)} FASTA records, but SeqSense analyses one "
@@ -160,32 +204,17 @@ def parse_fasta_text(content: str) -> DNASequence:
             "into separate FASTA files."
         )
 
-    record = records[0]
-
-    # Biopython accepts a bare ">" header and gives the record an empty id.
-    # An unnamed record is not useful downstream, so treat it as malformed.
-    identifier = record.id.strip()
-    if not identifier:
-        raise MalformedFastaError(
-            "The FASTA header line has no identifier. Write an identifier "
-            "immediately after '>', for example '>my_sequence my description'."
-        )
-
-    result = validate_sequence(str(record.seq))
-
-    return DNASequence(
-        identifier=identifier,
-        description=record.description,
-        sequence=result.sequence,
-        source_format="fasta",
-    )
+    return records[0]
 
 
-def load_sequence_from_file_bytes(data: bytes, filename: str) -> DNASequence:
-    """Load a sequence from uploaded file bytes using the file name's extension.
+def load_sequences_from_file_bytes(
+    data: bytes, filename: str
+) -> tuple[DNASequence, ...]:
+    """Load every sequence from uploaded file bytes using the file extension.
 
     ``filename`` matters: it selects FASTA or TXT parsing and, for plain text
     files, becomes the sequence identifier (``my_sequence.txt`` -> ``my_sequence``).
+    A FASTA file may contain several records; a plain TXT file is one sequence.
     """
     suffix = Path(filename).suffix.lower()
 
@@ -204,16 +233,36 @@ def load_sequence_from_file_bytes(data: bytes, filename: str) -> DNASequence:
         )
 
     if suffix in FASTA_EXTENSIONS or _looks_like_fasta(content):
-        return parse_fasta_text(content)
+        return parse_fasta_records(content)
 
     # Plain TXT: treat the whole file as one sequence.
     result = validate_sequence(content)
-    return DNASequence(
-        identifier=Path(filename).stem or "uploaded_sequence",
-        description=f"Plain text sequence from {filename}",
-        sequence=result.sequence,
-        source_format="txt",
+    return (
+        DNASequence(
+            identifier=Path(filename).stem or "uploaded_sequence",
+            description=f"Plain text sequence from {filename}",
+            sequence=result.sequence,
+            source_format="txt",
+        ),
     )
+
+
+def load_sequence_from_file_bytes(data: bytes, filename: str) -> DNASequence:
+    """Load exactly one sequence from uploaded file bytes.
+
+    Raises ``MultipleFastaRecordsError`` for a multi-record FASTA file; use
+    :func:`load_sequences_from_file_bytes` when the reader may choose a record.
+    """
+    sequences = load_sequences_from_file_bytes(data, filename)
+
+    if len(sequences) > 1:
+        raise MultipleFastaRecordsError(
+            f"Found {len(sequences)} FASTA records, but SeqSense analyses one "
+            "sequence at a time. Keep the record you need or split the file "
+            "into separate FASTA files."
+        )
+
+    return sequences[0]
 
 
 def load_sequence_from_path(path: str | Path) -> DNASequence:
@@ -230,22 +279,45 @@ def load_sequence_from_path(path: str | Path) -> DNASequence:
     return load_sequence_from_file_bytes(data, file_path.name)
 
 
-def load_pasted_sequence(text: str, identifier: str = "pasted_sequence") -> DNASequence:
-    """Load a sequence typed or pasted by the user.
+def load_pasted_sequences(
+    text: str, identifier: str = "pasted_sequence"
+) -> tuple[DNASequence, ...]:
+    """Load every sequence typed or pasted by the user.
 
-    FASTA text pasted into the box keeps its own identifier and description;
-    bare sequence text uses ``identifier`` (ignored for FASTA input).
+    FASTA text pasted into the box keeps its record identifiers and
+    descriptions, including several records. Bare sequence text becomes one
+    record using ``identifier`` (ignored for FASTA input).
     """
     if _looks_like_fasta(text):
-        return parse_fasta_text(text)
+        return parse_fasta_records(text)
 
     result = validate_sequence(text)
-    return DNASequence(
-        identifier=identifier,
-        description="Sequence pasted into SeqSense",
-        sequence=result.sequence,
-        source_format="pasted",
+    return (
+        DNASequence(
+            identifier=identifier,
+            description="Sequence pasted into SeqSense",
+            sequence=result.sequence,
+            source_format="pasted",
+        ),
     )
+
+
+def load_pasted_sequence(text: str, identifier: str = "pasted_sequence") -> DNASequence:
+    """Load exactly one sequence typed or pasted by the user.
+
+    Raises ``MultipleFastaRecordsError`` for multi-record FASTA text; use
+    :func:`load_pasted_sequences` when the reader may choose a record.
+    """
+    sequences = load_pasted_sequences(text, identifier)
+
+    if len(sequences) > 1:
+        raise MultipleFastaRecordsError(
+            f"Found {len(sequences)} FASTA records, but SeqSense analyses one "
+            "sequence at a time. Keep the record you need or split the file "
+            "into separate FASTA files."
+        )
+
+    return sequences[0]
 
 
 __all__ = [
@@ -257,7 +329,10 @@ __all__ = [
     "SequenceValidationError",
     "UnsupportedFileFormatError",
     "load_pasted_sequence",
+    "load_pasted_sequences",
     "load_sequence_from_file_bytes",
     "load_sequence_from_path",
+    "load_sequences_from_file_bytes",
+    "parse_fasta_records",
     "parse_fasta_text",
 ]

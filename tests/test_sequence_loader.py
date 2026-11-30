@@ -18,8 +18,11 @@ from src.sequence_loader import (
     SequenceLoadingError,
     UnsupportedFileFormatError,
     load_pasted_sequence,
+    load_pasted_sequences,
     load_sequence_from_file_bytes,
     load_sequence_from_path,
+    load_sequences_from_file_bytes,
+    parse_fasta_records,
     parse_fasta_text,
 )
 from src.sequence_validator import EmptySequenceError, InvalidSequenceError
@@ -237,6 +240,101 @@ def test_pasted_empty_text_is_rejected():
 def test_pasted_invalid_sequence_is_rejected():
     with pytest.raises(InvalidSequenceError):
         load_pasted_sequence("ACGT!!")
+
+
+# --- Multi-record loading ---------------------------------------------------
+
+def test_parse_fasta_records_keeps_every_record_in_file_order():
+    fasta_text = ">first one\nACGT\n>second two\nATGC\n>third\nNNNN\n"
+
+    records = parse_fasta_records(fasta_text)
+
+    assert [record.identifier for record in records] == ["first", "second", "third"]
+    assert [record.sequence for record in records] == ["ACGT", "ATGC", "NNNN"]
+    assert [record.description for record in records] == [
+        "first one",
+        "second two",
+        "third",
+    ]
+    assert all(record.source_format == "fasta" for record in records)
+
+
+def test_parse_fasta_records_handles_one_record():
+    records = parse_fasta_records(">only\nACGT\n")
+
+    assert len(records) == 1
+    assert records[0].identifier == "only"
+
+
+def test_parse_fasta_records_rejects_a_headerless_file():
+    with pytest.raises(MalformedFastaError):
+        parse_fasta_records("ACGT\n")
+
+
+def test_parse_fasta_records_rejects_an_unnamed_record():
+    # One unnamed record makes the selector ambiguous, so the whole file is
+    # rejected rather than offering an entry with a blank label.
+    with pytest.raises(MalformedFastaError) as error:
+        parse_fasta_records(">named\nACGT\n>\nTTTT\n")
+
+    assert "identifier" in str(error.value).lower()
+
+
+def test_parse_fasta_records_rejects_the_whole_file_if_one_record_is_invalid():
+    with pytest.raises(InvalidSequenceError):
+        parse_fasta_records(">good\nACGT\n>bad\nACGTX\n")
+
+
+def test_load_sequences_from_bytes_returns_all_fasta_records():
+    data = b">first\nACGT\n>second\nATGC\n"
+
+    records = load_sequences_from_file_bytes(data, "multi.fasta")
+
+    assert [record.identifier for record in records] == ["first", "second"]
+    assert [record.length for record in records] == [4, 4]
+
+
+def test_load_sequences_from_txt_returns_one_record():
+    records = load_sequences_from_file_bytes(b"atg cgt\n", "single.txt")
+
+    assert len(records) == 1
+    assert records[0].identifier == "single"
+    assert records[0].sequence == "ATGCGT"
+
+
+def test_load_sequences_from_txt_containing_multiple_fasta_records():
+    data = b">one\nACGT\n>two\nTTTT\n"
+
+    records = load_sequences_from_file_bytes(data, "renamed.txt")
+
+    assert [record.identifier for record in records] == ["one", "two"]
+
+
+def test_single_record_loader_still_rejects_multiple_records():
+    data = b">first\nACGT\n>second\nATGC\n"
+
+    with pytest.raises(MultipleFastaRecordsError):
+        load_sequence_from_file_bytes(data, "multi.fasta")
+
+
+def test_load_pasted_sequences_returns_one_plain_sequence():
+    records = load_pasted_sequences("atg cgt\n")
+
+    assert len(records) == 1
+    assert records[0].identifier == "pasted_sequence"
+    assert records[0].source_format == "pasted"
+
+
+def test_load_pasted_sequences_keeps_multiple_fasta_records():
+    records = load_pasted_sequences(">one\nACGT\n>two\nATGC\n")
+
+    assert [record.identifier for record in records] == ["one", "two"]
+    assert [record.sequence for record in records] == ["ACGT", "ATGC"]
+
+
+def test_single_pasted_loader_still_rejects_multiple_fasta_records():
+    with pytest.raises(MultipleFastaRecordsError):
+        load_pasted_sequence(">one\nACGT\n>two\nATGC\n")
 
 
 # --- Shared result object ---------------------------------------------------
