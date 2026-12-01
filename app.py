@@ -21,6 +21,7 @@ from src.gc_plot import build_gc_profile_chart
 from src.nucleotide_analysis import analyse_nucleotide_frequency
 from src.orf_analysis import detect_orfs
 from src.orf_plot import build_orf_map_chart
+from src.orf_testing import run_orf_test_cases
 from src.sequence_loader import (
     SequenceLoadingError,
     load_pasted_sequences,
@@ -537,6 +538,115 @@ else:
         "uses zero-based half-open intervals."
     )
 
+# --- ORF Testing & Validation ----------------------------------------------
+# These tests are deliberately outside the analysis section above: they run
+# on their own fixed sequences, so they never change what the active sequence
+# shows and they still work if the bundled example file is unavailable.
+#
+# The expected values live in src/orf_testing.py and were verified separately
+# from the detection code. This section only starts the comparison and lays
+# out the PASS/FAIL results.
+st.subheader("ORF Testing & Validation")
+st.write(
+    "Run SeqSense's Phase 6 ORF detection against twelve predefined, verified "
+    "sequences: forward and reverse ORFs, no-ORF and incomplete cases, "
+    "ambiguous bases, multiple ORFs, and one sequence for each of the six "
+    "reading frames. Every expected result is compared field by field with "
+    "what `detect_orfs` actually returns."
+)
+st.caption(
+    "The tests use fixed sequences and do not read or change the active "
+    "sequence above. Reverse-strand coordinates are checked on the original "
+    "input sequence, not on the reverse complement."
+)
+
+if "orf_testing_report" not in st.session_state:
+    st.session_state.orf_testing_report = None
+
+if st.button("Run all ORF tests", type="primary"):
+    st.session_state.orf_testing_report = run_orf_test_cases()
+
+orf_test_report = st.session_state.orf_testing_report
+
+if orf_test_report is None:
+    st.info(
+        "Click **Run all ORF tests** to execute the twelve predefined cases. "
+        "Each case shows its input, expected ORFs, actual ORFs and the "
+        "field-by-field comparison behind its PASS or FAIL."
+    )
+else:
+    total_tests, passed_tests, failed_tests, pass_rate = st.columns(4)
+    total_tests.metric("Total tests", str(orf_test_report.total))
+    passed_tests.metric("Passed tests", str(orf_test_report.passed))
+    failed_tests.metric("Failed tests", str(orf_test_report.failed))
+    pass_rate.metric("Overall pass rate", f"{orf_test_report.pass_percentage:.1f} %")
+
+    if orf_test_report.all_passed:
+        st.success(
+            f"All {orf_test_report.total} predefined ORF tests passed. Every "
+            "compared field matched its independently verified expected value."
+        )
+    else:
+        st.error(
+            f"{orf_test_report.failed} of {orf_test_report.total} predefined "
+            "ORF tests failed. Open a failed case below to see the first "
+            "differences."
+        )
+
+    st.dataframe(orf_test_report.to_dataframe(), hide_index=True)
+
+    for position, test_result in enumerate(orf_test_report.results, start=1):
+        status_icon = "✅" if test_result.passed else "❌"
+        with st.expander(
+            f"{status_icon} {test_result.status} — {position}. "
+            f"{test_result.test_case.name}"
+        ):
+            if test_result.error:
+                st.error(f"The analysis raised an error: {test_result.error}")
+            else:
+                st.success(
+                    f"✅ PASS — all {len(test_result.comparisons)} compared "
+                    "values match."
+                    if test_result.passed
+                    else "❌ FAIL — at least one compared value does not match."
+                )
+            st.write(test_result.test_case.description)
+            st.markdown("**Input sequence**")
+            st.code(test_result.test_case.sequence, language=None)
+
+            # Full-width tables keep every compared column visible. Side by
+            # side, the protein and length columns are clipped on narrower
+            # screens, which would hide exactly what the panel is checking.
+            st.markdown("**Expected results**")
+            if test_result.expected_count:
+                st.dataframe(test_result.expected_dataframe, hide_index=True)
+            else:
+                st.caption("No complete ORFs expected.")
+            st.caption(
+                "Expected incomplete start codons: "
+                f"{test_result.test_case.expected_incomplete_start_count}"
+            )
+
+            st.markdown("**Actual results**")
+            st.caption(
+                "Identifiers are the ones SeqSense assigned, such as "
+                "`ORF+1.1` or `ORF-2.1`; the expected table is numbered by "
+                "result order."
+            )
+            if test_result.actual_count:
+                st.dataframe(test_result.actual_dataframe, hide_index=True)
+            else:
+                st.caption("No complete ORFs found.")
+            st.caption(
+                "Actual incomplete start codons: "
+                f"{test_result.actual_analysis.incomplete_start_count}"
+                if test_result.actual_analysis is not None
+                else "Actual incomplete start codons: not available"
+            )
+
+            st.markdown("**Automatic comparison**")
+            st.dataframe(test_result.comparison_dataframe, hide_index=True)
+
 # --- What this phase delivers ----------------------------------------------
 st.subheader("What works so far")
 st.markdown(
@@ -551,10 +661,13 @@ st.markdown(
 - `src/sequence_transformations.py` — complement and reverse complement via Biopython
 - `src/orf_analysis.py` — six-frame ORF detection, coordinates and translation
 - `src/orf_plot.py` — Matplotlib six-frame ORF map
+- `src/orf_testing.py` — twelve predefined ORF tests and field-by-field PASS/FAIL comparison
+- ORF Testing & Validation panel on this page — reruns the verified test cases against the real analysis
 - Interactive input on this page — paste, FASTA upload or TXT upload, with multi-record selection
 - Pinned dependencies in `requirements.txt`
 - Example FASTA record in `data/example.fasta`
-- Automated tests: `python -m pytest tests` (390 tests)
+- Automated tests: `python -m pytest tests` (430 tests)
+- Validation panel: twelve predefined ORF cases, independently verified before comparison
 - This Streamlit page, launched with `streamlit run app.py`
 """
 )

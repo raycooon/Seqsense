@@ -17,6 +17,7 @@ Each module has one responsibility and is added in the phase that needs it:
 - ``sequence_transformations`` reverse complement via Biopython (Phase 5)
 - ``orf_analysis``            six-frame open reading frame detection (Phase 6)
 - ``orf_plot``                Matplotlib six-frame ORF map (Phase 6)
+- ``orf_testing``             predefined ORF validation cases and comparisons (Phase 6)
 - ``report_generator``        CSV / TXT / FASTA / consolidated reports (Phase 8)
 
 Importing a module before its phase has been implemented raises

@@ -110,10 +110,12 @@ The suite is split by responsibility:
 | `test_sequence_transformations.py` | Complements, reverse complements, IUPAC pairs, normalisation |
 | `test_orf_analysis.py` | Six frames, start/stop rules, nested ORFs, reverse coordinates, translation, ambiguity |
 | `test_orf_plot.py` | Six-frame map, ORF placement, arrow direction, empty result |
+| `test_orf_testing.py` | Twelve predefined cases, independent expected values, field comparison, deliberate failure detection |
 | `test_app_sequence_input.py` | Paste/FASTA/TXT input, record switching, error retention, analysis wiring |
 | `test_app_orf_detection.py` | ORF results from pasted, FASTA, TXT and multi-record input |
+| `test_app_orf_testing.py` | Validation panel button, dashboard, PASS/FAIL details, normal analysis unaffected |
 
-The suite currently holds **390 tests**.
+The suite currently holds **430 tests**.
 
 ## Sequence input and validation
 
@@ -446,6 +448,38 @@ alanine); otherwise the residue is `X`. A codon such as `TAR` is compatible
 only with stop codons, but because it did not actually end the ORF it is shown
 as `X`, not as a misleading `*`.
 
+### ORF Testing & Validation panel
+
+The Streamlit page includes an **ORF Testing & Validation** section below the
+normal analysis. It runs twelve predefined sequences through the same
+`detect_orfs` function used everywhere else and compares the result with
+values that were verified separately, without importing the analysis module.
+
+1. Open the page and scroll to **ORF Testing & Validation**.
+2. Choose **Run all ORF tests**.
+3. Read the dashboard: total, passed, failed and overall pass rate.
+4. Open any case to see its input sequence, expected ORFs, actual ORFs and a
+   field-by-field comparison table. Each row has its own PASS/FAIL status.
+   Actual ORFs are listed under the identifier SeqSense assigned, such as
+   `ORF+1.1` or `ORF-2.1`, and the comparison table uses the same identifier so
+   a failed row points straight at that ORF.
+
+The cases cover a basic forward ORF, a reverse ORF, no ORF, multiple ORFs,
+an ambiguous codon, an incomplete start, and one dedicated sequence for each
+of the six reading frames. Every ORF is compared on strand, reading frame,
+start and stop (one-based), DNA, protein, DNA length and protein length. The
+incomplete-start count is compared too, so the incomplete case cannot pass
+just because the result is empty.
+
+Expected values are deliberately kept in `src/orf_testing.py`, not in the
+analysis module, and the comparison code can fail: the tests include wrong
+expectations that must produce FAIL. A genuine mismatch is therefore a reason
+to investigate `src/orf_analysis.py`, never to edit a test until it agrees.
+
+Reverse-strand expectations use coordinates on the original input sequence.
+For example, `GGCCCTTAAGCCAT` contains an ORF in frame -1 at one-based
+positions 6..14, whose DNA read 5' to 3' is `ATGGCTTAA`.
+
 ## Project structure
 
 ```
@@ -467,11 +501,13 @@ seqsense/
 │   ├── nucleotide_analysis.py A/T/G/C counts, percentages, frequency table
 │   ├── orf_analysis.py        Six-frame ORF detection, coordinates, translation
 │   ├── orf_plot.py            Matplotlib six-frame ORF map
+│   ├── orf_testing.py         Twelve verified cases and PASS/FAIL comparison
 │   ├── sequence_loader.py     FASTA/TXT/pasted input -> DNASequence
 │   ├── sequence_transformations.py Complement and reverse complement
 │   └── sequence_validator.py  Cleaning, IUPAC alphabet check, counts
 └── tests/
     ├── test_app_orf_detection.py   ORF results from every input method
+    ├── test_app_orf_testing.py     Validation panel in the Streamlit page
     ├── test_app_sequence_input.py  End-to-end input and analysis wiring
     ├── test_chart_theme.py    Palette values and contrast checks
     ├── test_environment.py    Environment and example-data checks
@@ -481,6 +517,7 @@ seqsense/
     ├── test_nucleotide_analysis.py
     ├── test_orf_analysis.py
     ├── test_orf_plot.py
+    ├── test_orf_testing.py
     ├── test_sequence_loader.py
     ├── test_sequence_transformations.py
     └── test_sequence_validator.py
