@@ -1,0 +1,20 @@
+# SeqSense's visual theme.
+#
+# The application uses the approved Swiss research editorial system: warm
+# paper, botanical ink, a sage accent and an editorial serif for headings.
+# The sidebar and sequence editor are darker surfaces painted in app.py's CSS.
+# These values mirror the CSS custom properties and LIGHT_THEME in
+# src/chart_theme.py so widgets and Matplotlib charts agree.
+[theme]
+base = "light"
+primaryColor = "#536C56"
+backgroundColor = "#F5F2E9"
+secondaryBackgroundColor = "#E5E1D7"
+textColor = "#19251D"
+linkColor = "#536C56"
+font = "IBM Plex Sans:https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap"
+headingFont = "Instrument Serif:https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&display=swap"
+codeFont = "IBM Plex Mono:https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap"
+
+[browser]
+gatherUsageStats = false

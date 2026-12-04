@@ -55,7 +55,9 @@ def build_frequency_bar_chart(
     palette = get_theme(theme)
     name = title if title is not None else f"Nucleotide frequency ({analysis.length} nt)"
 
-    figure = Figure(figsize=figsize, layout="constrained")
+    # A higher DPI keeps labels crisp when the chart is scaled to the page
+    # width; it changes sharpness only, never the data or layout units.
+    figure = Figure(figsize=figsize, dpi=140, layout="constrained")
     # Attaching the canvas lets the figure be rendered to PNG/SVG later, which
     # is what st.pyplot() and fig.savefig() require.
     FigureCanvasAgg(figure)
@@ -73,27 +75,60 @@ def build_frequency_bar_chart(
         for row in analysis.frequencies
     ]
 
-    bars = axes.bar(bases, counts, color=colors, width=0.62)
+    bars = axes.bar(bases, counts, color=colors, width=0.58, linewidth=0)
 
-    # Write the exact count above each bar: the eye compares heights well but
-    # cannot read precise values off an axis.
-    axes.bar_label(bars, padding=2, fontsize=9, color=palette.text)
+    # Write the exact count and share above each bar: the eye compares heights
+    # well but cannot read precise values off an axis. The share is part of the
+    # advertised result, so it belongs on the picture as well as in the table.
+    value_labels = [
+        f"{row.count}\n{row.percentage:.1f}%" for row in analysis.frequencies
+    ]
+    axes.bar_label(
+        bars,
+        labels=value_labels,
+        padding=3,
+        fontsize=8,
+        fontweight="normal",
+        color=palette.muted_text,
+        fontfamily="DejaVu Sans Mono",
+        linespacing=1.3,
+    )
 
-    axes.set_title(name, fontsize=12, color=palette.text, pad=12)
-    axes.set_xlabel("Base", color=palette.text)
-    axes.set_ylabel("Count (nt)", color=palette.text)
+    axes.set_title(
+        name,
+        fontsize=11.5,
+        fontweight="normal",
+        fontfamily="DejaVu Serif",
+        color=palette.text,
+        pad=12,
+    )
+    axes.set_xlabel(
+        "Base",
+        color=palette.muted_text,
+        fontsize=8.5,
+        fontfamily="DejaVu Sans Mono",
+    )
+    axes.set_ylabel(
+        "Count (nt)",
+        color=palette.muted_text,
+        fontsize=8.5,
+        fontfamily="DejaVu Sans Mono",
+    )
 
     # Counts are whole numbers, so integer ticks avoid "2.5 nucleotides".
     axes.yaxis.set_major_locator(MaxNLocator(integer=True))
-    axes.set_ylim(0, max(counts) * 1.18 if max(counts) > 0 else 1)
+    axes.set_ylim(0, max(counts) * 1.3 if max(counts) > 0 else 1)
 
-    axes.yaxis.grid(True, color=palette.grid, alpha=0.4)
+    axes.yaxis.grid(True, color=palette.grid, alpha=0.55, linewidth=0.7)
     axes.set_axisbelow(True)
     for side in ("top", "right"):
         axes.spines[side].set_visible(False)
     for side in ("left", "bottom"):
         axes.spines[side].set_color(palette.grid)
-    axes.tick_params(colors=palette.muted_text, labelsize=9)
+        axes.spines[side].set_linewidth(0.8)
+    axes.tick_params(colors=palette.muted_text, labelsize=8)
+    for label in axes.get_xticklabels() + axes.get_yticklabels():
+        label.set_fontfamily("DejaVu Sans Mono")
 
     # A legend is only useful when both bar types are on screen.
     if analysis.has_ambiguous_bases:

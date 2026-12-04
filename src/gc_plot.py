@@ -83,7 +83,9 @@ def build_gc_profile_chart(
         f"GC content (window {analysis.window_size} nt, step {analysis.step_size} nt)"
     )
 
-    figure = Figure(figsize=figsize, layout="constrained")
+    # Higher DPI keeps the line and labels crisp at page width without
+    # changing any coordinate or percentage.
+    figure = Figure(figsize=figsize, dpi=140, layout="constrained")
     # Attaching the canvas makes the figure renderable to PNG/SVG, which is
     # what st.pyplot() and fig.savefig() need.
     FigureCanvasAgg(figure)
@@ -102,16 +104,28 @@ def build_gc_profile_chart(
         for window in analysis.windows
     ]
 
+    # A very light fill under the profile gives the curve a body without
+    # competing with the reference line or the grid. NaN gaps stay gaps.
+    axes.fill_between(
+        starts,
+        percentages,
+        0,
+        color=palette.accent,
+        alpha=0.13,
+        linewidth=0,
+        zorder=1,
+    )
     axes.plot(
         starts,
         percentages,
         color=palette.accent,
-        linewidth=1.8,
+        linewidth=1.7,
         marker="o",
-        markersize=4.5,
-        markerfacecolor="none",
-        markeredgewidth=1.4,
+        markersize=3.6,
+        markerfacecolor=palette.accent,
+        markeredgewidth=0,
         label="Window GC",
+        zorder=2,
     )
 
     # The overall value is the reference a reader compares each window with.
@@ -138,9 +152,26 @@ def build_gc_profile_chart(
             color=palette.muted_text,
         )
 
-    axes.set_title(name, fontsize=12, color=palette.text, pad=12)
-    axes.set_xlabel("Window start position (0-based, nt)", color=palette.text, fontsize=10)
-    axes.set_ylabel("GC content (%)", color=palette.text, fontsize=10)
+    axes.set_title(
+        name,
+        fontsize=12,
+        fontweight="normal",
+        fontfamily="DejaVu Serif",
+        color=palette.text,
+        pad=12,
+    )
+    axes.set_xlabel(
+        "Window start position (0-based, nt)",
+        color=palette.muted_text,
+        fontsize=9.2,
+        fontfamily="DejaVu Sans Mono",
+    )
+    axes.set_ylabel(
+        "GC content (%)",
+        color=palette.muted_text,
+        fontsize=9.2,
+        fontfamily="DejaVu Sans Mono",
+    )
 
     # GC content always runs from 0 to 100 %, so the axis is fixed. That keeps
     # two profiles visually comparable.
@@ -154,13 +185,16 @@ def build_gc_profile_chart(
     if len(starts) == 1:
         axes.set_xticks(starts)
 
-    axes.yaxis.grid(True, color=palette.grid, alpha=0.4)
+    axes.yaxis.grid(True, color=palette.grid, alpha=0.6, linewidth=0.7)
     axes.set_axisbelow(True)
     for side in ("top", "right"):
         axes.spines[side].set_visible(False)
     for side in ("left", "bottom"):
         axes.spines[side].set_color(palette.grid)
+        axes.spines[side].set_linewidth(0.8)
     axes.tick_params(colors=palette.muted_text, labelsize=9)
+    for label in axes.get_xticklabels() + axes.get_yticklabels():
+        label.set_fontfamily("DejaVu Sans Mono")
 
     # Only add a legend when there is something to explain; with an undefined
     # overall percentage there is just the one line.

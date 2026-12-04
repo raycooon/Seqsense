@@ -3,7 +3,7 @@
 **SeqSense** is a DNA sequence analysis toolkit built with Python, Biopython and
 Streamlit. You give it a DNA sequence (FASTA file, TXT file, or pasted text) and
 it reports nucleotide composition, GC content, the reverse complement, and
-potential open reading frames (ORFs), with charts and downloadable reports.
+potential open reading frames (ORFs), with charts and a validation panel.
 
 SeqSense is a learning and demonstration project. It is **not** a clinical tool
 and does not perform gene annotation, clinical diagnosis or definitive gene
@@ -19,7 +19,7 @@ prediction.
 | 4 | GC content analysis | ✅ Complete |
 | 5 | Reverse complement | ✅ Complete |
 | 6 | ORF detection (six frames) | ✅ Complete |
-| 7 | Streamlit dashboard | Next |
+| 7 | Interface refinement | 🟡 In review |
 | 8 | Export and reporting | Planned |
 | 9 | Testing and optimisation | Planned |
 | 10 | Documentation and finalisation | Planned |
@@ -331,19 +331,17 @@ figure.savefig("reports/gc_profile.png", dpi=150)
 
 ### Chart theming
 
-Both chart modules accept `theme="light"` (the default) or `theme="dark"`, and
-`src/chart_theme.py` holds the palettes. The Streamlit page reads the active
-theme from `st.context.theme` and passes it to the charts, so a dark page gets
-light text and a lightened accent instead of a white chart card. The header
-tagline is styled with an inherited text colour at reduced opacity, so it
-follows whichever theme is active (including the first run, before Streamlit
-reports the theme) instead of being a fixed grey.
+All three chart modules accept `theme="light"` (the default) or `theme="dark"`,
+and `src/chart_theme.py` holds the palettes. The Streamlit page is locked to the
+light editorial palette in `.streamlit/config.toml` and passes
+`APP_CHART_THEME = "light"` to every chart. The dark palette remains available
+to direct Python callers but is not used by the application.
 
-The figure and axes backgrounds are **transparent** by design: the page
-background shows through, which avoids guessing Streamlit's exact background
-colour and removes the card edge entirely. Exported PNGs therefore carry an
-alpha channel; flatten them with `figure.savefig(path, facecolor="white")` when
-an opaque image is wanted.
+The figure and axes backgrounds are **transparent** by design: the page's
+`#F5F2E9` paper shows through, which avoids guessing Streamlit's exact
+background colour and removes the card edge entirely. Exported PNGs therefore
+carry an alpha channel; flatten them with
+`figure.savefig(path, facecolor="white")` when an opaque image is wanted.
 
 ## Reverse complement (Phase 5)
 
@@ -450,12 +448,13 @@ as `X`, not as a misleading `*`.
 
 ### ORF Testing & Validation panel
 
-The Streamlit page includes an **ORF Testing & Validation** section below the
-normal analysis. It runs twelve predefined sequences through the same
+The **ORF validation** tab runs twelve predefined sequences through the same
 `detect_orfs` function used everywhere else and compares the result with
 values that were verified separately, without importing the analysis module.
+Keeping it in its own tab means the validation detail never dominates the
+normal sequence analysis.
 
-1. Open the page and scroll to **ORF Testing & Validation**.
+1. Open the **ORF validation** tab.
 2. Choose **Run all ORF tests**.
 3. Read the dashboard: total, passed, failed and overall pass rate.
 4. Open any case to see its input sequence, expected ORFs, actual ORFs and a
@@ -480,11 +479,59 @@ Reverse-strand expectations use coordinates on the original input sequence.
 For example, `GGCCCTTAAGCCAT` contains an ORF in frame -1 at one-based
 positions 6..14, whose DNA read 5' to 3' is `ATGGCTTAA`.
 
+## Interface (Phase 7)
+
+The interface follows the approved **Swiss research editorial** direction. It
+is a warm ivory research workspace, not a dashboard: Instrument Serif headings,
+IBM Plex Sans prose, IBM Plex Mono for DNA, coordinates and technical labels,
+and hairline rules instead of rounded cards.
+
+The sequence editor is always visible at the top of the workspace. It is a dark
+forest-green editing surface with a row-number gutter, monospaced DNA,
+line-by-line editing, and Paste, FASTA and TXT input modes. FASTA and TXT use
+the real Streamlit file control in a compact sage-ruled panel; the broken
+Material icon ligature is removed rather than replaced with an icon font. The
+six analysis tabs sit directly below the editor, separated by thin rules and a
+sage active indicator:
+
+| Tab | Contents |
+| --- | -------- |
+| **Overview** | Active record, source, format, length and copyable sequence |
+| **Nucleotide Frequency** | Counts, percentages, total length and the composition chart |
+| **GC Content** | Window controls, overall GC metrics, sliding-window profile and window table |
+| **Reverse Complement** | Original, complement and reverse-complement blocks, each copyable |
+| **ORF Detection** | Six-frame map, per-ORF scientific records and the full ORF table |
+| **ORF Validation** | The twelve predefined ORF cases and their PASS/FAIL comparison |
+
+The SeqSense wordmark and the `DNA ANALYSIS` descriptor sit in a compact
+masthead at the top of the full-width workspace. There is no sidebar, roadmap,
+version badge or diagnostics panel in the application chrome. The selected tab
+carries a restrained sage-green rule.
+
+The palette is defined once in `.streamlit/config.toml` and mirrored by
+`LIGHT_THEME` in `src/chart_theme.py`: paper `#F5F2E9`, deep forest
+`#14291D`, primary ink `#19251D`, secondary ink `#667267`, sage `#A3B895`,
+forest accent `#536C56`, sequence editor `#172B20`, rules `#C9CEC1`, non-ORF
+tracks `#E5E1D7`, and a muted terracotta `#A8553F` for reverse-strand features.
+Charts keep transparent backgrounds, so they sit directly on the paper. The
+six-frame map draws non-ORF tracks in the neutral tint, forward ORFs in forest
+green and reverse ORFs in terracotta; every arrow still points from its 5' end
+to its 3' end.
+
+Layout is responsive. Below 1100 px the analysis navigation wraps rather than
+hiding tabs behind a horizontal scroll; record facts reflow to two columns; on
+phones the masthead and editor stay usable, the frequency, GC and ORF charts
+keep a readable minimum width and scroll inside their own containers, and
+scientific tables scroll horizontally without the page itself overflowing.
+The analysis modules remain independent of Streamlit.
+
 ## Project structure
 
 ```
 seqsense/
-├── app.py                     Streamlit entry point and interactive input
+├── app.py                     Streamlit entry point, layout and interactive input
+├── .streamlit/
+│   └── config.toml            Locked light editorial theme and palette
 ├── requirements.txt           Pinned dependencies
 ├── README.md                  This file
 ├── .gitignore                 Excludes .venv, caches and generated reports
@@ -494,7 +541,7 @@ seqsense/
 │   └── .gitkeep               Keeps the (empty) reports directory in git
 ├── src/
 │   ├── __init__.py            Package docstring and module roadmap
-│   ├── chart_theme.py         Light/dark palettes shared by both charts
+│   ├── chart_theme.py         Light/dark palettes shared by all three charts
 │   ├── frequency_plot.py      Matplotlib bar chart for base counts
 │   ├── gc_analysis.py         Overall GC and sliding-window GC profile
 │   ├── gc_plot.py             Matplotlib line chart for the GC profile
@@ -533,7 +580,7 @@ project. It starts with `ATG`, ends with the stop codon `TAA`, contains no
 internal stop codons, and has a GC content of 51.8%. It is teaching data, not a
 real gene, and should not be cited as one.
 
-## Limitations (after Phase 6)
+## Limitations (after Phase 7)
 
 - The page analyses one selected record at a time. Multi-record FASTA files are
   available through the record selector, but there is no batch analysis across
@@ -557,5 +604,5 @@ real gene, and should not be cited as one.
 
 ## Roadmap
 
-The full Streamlit dashboard, CSV/TXT/FASTA/consolidated exports, a full test
-pass, and final documentation.
+Phase 8 adds CSV/TXT/FASTA/consolidated exports. Phase 9 covers a full test and
+performance pass, and Phase 10 finalises the documentation.
