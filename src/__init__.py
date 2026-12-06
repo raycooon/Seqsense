@@ -18,7 +18,8 @@ Each module has one responsibility and is added in the phase that needs it:
 - ``orf_analysis``            six-frame open reading frame detection (Phase 6)
 - ``orf_plot``                Matplotlib six-frame ORF map (Phase 6)
 - ``orf_testing``             predefined ORF validation cases and comparisons (Phase 6)
-- ``report_generator``        CSV / TXT / FASTA / consolidated reports (Phase 8)
+- ``export_data``             CSV tables and Biopython FASTA exports (Phase 8)
+- ``report_generator``        A4 PDF scientific report (Phase 8)
 
 Importing a module before its phase has been implemented raises
 ``ModuleNotFoundError``. That is intentional: SeqSense is built one working

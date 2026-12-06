@@ -3,7 +3,8 @@
 **SeqSense** is a DNA sequence analysis toolkit built with Python, Biopython and
 Streamlit. You give it a DNA sequence (FASTA file, TXT file, or pasted text) and
 it reports nucleotide composition, GC content, the reverse complement, and
-potential open reading frames (ORFs), with charts and a validation panel.
+potential open reading frames (ORFs), with charts, CSV/FASTA exports, a PDF
+scientific report and a validation panel.
 
 SeqSense is a learning and demonstration project. It is **not** a clinical tool
 and does not perform gene annotation, clinical diagnosis or definitive gene
@@ -19,8 +20,8 @@ prediction.
 | 4 | GC content analysis | ✅ Complete |
 | 5 | Reverse complement | ✅ Complete |
 | 6 | ORF detection (six frames) | ✅ Complete |
-| 7 | Interface refinement | 🟡 In review |
-| 8 | Export and reporting | Planned |
+| 7 | Interface refinement | ✅ Complete |
+| 8 | Export and reporting | 🟡 In review |
 | 9 | Testing and optimisation | Planned |
 | 10 | Documentation and finalisation | Planned |
 
@@ -36,6 +37,8 @@ are created when their phase begins, not as empty placeholders.
 | Streamlit | Local interactive application |
 | Pandas | Tables and CSV export |
 | Matplotlib | Charts (nucleotide composition, sliding-window GC, six-frame ORF map) |
+| ReportLab | A4 PDF scientific report |
+| pypdf | PDF verification in the automated tests |
 | Pytest | Automated tests |
 
 Matplotlib is used instead of Plotly because it needs no extra browser-side
@@ -114,8 +117,11 @@ The suite is split by responsibility:
 | `test_app_sequence_input.py` | Paste/FASTA/TXT input, record switching, error retention, analysis wiring |
 | `test_app_orf_detection.py` | ORF results from pasted, FASTA, TXT and multi-record input |
 | `test_app_orf_testing.py` | Validation panel button, dashboard, PASS/FAIL details, normal analysis unaffected |
+| `test_export_data.py` | CSV columns and values, FASTA formatting, ORF/protein labels, empty ORF handling |
+| `test_report_generator.py` | PDF structure, content, metadata, charts, page numbers, footer, empty/undefined results |
+| `test_app_exports.py` | Export tab, offered downloads, no-ORF behaviour, on-request PDF preparation |
 
-The suite currently holds **430 tests**.
+The suite currently holds **467 tests**.
 
 ## Sequence input and validation
 
@@ -491,8 +497,8 @@ forest-green editing surface with a row-number gutter, monospaced DNA,
 line-by-line editing, and Paste, FASTA and TXT input modes. FASTA and TXT use
 the real Streamlit file control in a compact sage-ruled panel; the broken
 Material icon ligature is removed rather than replaced with an icon font. The
-six analysis tabs sit directly below the editor, separated by thin rules and a
-sage active indicator:
+six analysis tabs and the export tab sit directly below the editor, separated
+by thin rules and a sage active indicator:
 
 | Tab | Contents |
 | --- | -------- |
@@ -502,6 +508,7 @@ sage active indicator:
 | **Reverse Complement** | Original, complement and reverse-complement blocks, each copyable |
 | **ORF Detection** | Six-frame map, per-ORF scientific records and the full ORF table |
 | **ORF Validation** | The twelve predefined ORF cases and their PASS/FAIL comparison |
+| **Export & Reports** | CSV and FASTA downloads plus the on-request PDF report |
 
 The SeqSense wordmark and the `DNA ANALYSIS` descriptor sit in a compact
 masthead at the top of the full-width workspace. There is no sidebar, roadmap,
@@ -524,6 +531,55 @@ phones the masthead and editor stay usable, the frequency, GC and ORF charts
 keep a readable minimum width and scroll inside their own containers, and
 scientific tables scroll horizontally without the page itself overflowing.
 The analysis modules remain independent of Streamlit.
+
+## Exports and reports (Phase 8)
+
+The **Export & Reports** tab offers only exports that are relevant to the
+active sequence. All three formats are built from the analysis objects already
+shown on the page, so no biological calculation is repeated.
+
+### CSV
+
+| Download | Contents |
+| -------- | -------- |
+| Nucleotide frequency | `Nucleotide`, `Count`, `Percentage (%)`, `Total Sequence Length (nt)`, `Type` |
+| GC content | Overall GC, GC count, sequence length, canonical bases, and each window's start, end, counts and GC percentage |
+| ORF results | ORF identifier, strand, reading frame, start/stop, DNA and protein lengths, DNA and protein sequences |
+
+Percentages are exported at full precision rather than as the rounded values
+shown on screen. An undefined GC percentage (a window or sequence with no
+canonical bases) stays an empty field, never `0`. Files are UTF-8 CSV.
+
+### FASTA
+
+Five downloads are available: original DNA, complement, reverse complement,
+ORF nucleotide sequences and ORF protein translations. Records are written by
+Biopython's `SeqIO`, wrapped at 60 characters, with a meaningful identifier and
+a description giving length, strand, frame and coordinates. Protein records
+carry a `_protein` suffix and "protein translation" in the description, so a
+nucleotide and a protein file cannot be confused.
+
+When no complete ORF is detected, the ORF nucleotide and protein downloads are
+not offered. The tab says why instead of producing an empty file that would
+look like a failed export; the empty ORF CSV table still has its headers.
+
+### PDF report
+
+The complete report is an A4 document generated on request from the current
+results. It contains:
+
+- SeqSense branding, report title, generation date and sequence identifier.
+- Sequence information, including the full original DNA sequence.
+- Nucleotide table and frequency chart.
+- Overall GC, window settings, GC count and GC profile chart.
+- Original, complement and reverse complement.
+- ORF counts, table with coordinates and protein translations, and the
+  six-frame map.
+- Footer with the SeqSense version, a scientific disclaimer and `Page n of m`.
+
+Charts are the same Matplotlib figures used by the page, rendered into the PDF;
+no values or illustrations are hard-coded. The report PDF metadata records the
+sequence identifier, author and SeqSense version.
 
 ## Project structure
 
@@ -549,6 +605,8 @@ seqsense/
 │   ├── orf_analysis.py        Six-frame ORF detection, coordinates, translation
 │   ├── orf_plot.py            Matplotlib six-frame ORF map
 │   ├── orf_testing.py         Twelve verified cases and PASS/FAIL comparison
+│   ├── export_data.py         CSV tables and Biopython FASTA exports
+│   ├── report_generator.py    A4 PDF report built from the analysis objects
 │   ├── sequence_loader.py     FASTA/TXT/pasted input -> DNASequence
 │   ├── sequence_transformations.py Complement and reverse complement
 │   └── sequence_validator.py  Cleaning, IUPAC alphabet check, counts
@@ -565,13 +623,16 @@ seqsense/
     ├── test_orf_analysis.py
     ├── test_orf_plot.py
     ├── test_orf_testing.py
+    ├── test_export_data.py
+    ├── test_report_generator.py
+    ├── test_app_exports.py
     ├── test_sequence_loader.py
     ├── test_sequence_transformations.py
     └── test_sequence_validator.py
 ```
 
-Later phases add one module per responsibility inside `src/` (report
-generation) with a matching test file in `tests/`.
+Later phases add one module per responsibility inside `src/` with a matching
+test file in `tests/`.
 
 ## Example data
 
@@ -580,16 +641,19 @@ project. It starts with `ATG`, ends with the stop codon `TAA`, contains no
 internal stop codons, and has a GC content of 51.8%. It is teaching data, not a
 real gene, and should not be cited as one.
 
-## Limitations (after Phase 7)
+## Limitations (after Phase 8)
 
 - The page analyses one selected record at a time. Multi-record FASTA files are
   available through the record selector, but there is no batch analysis across
   records.
-- Downloadable reports and export arrive in Phase 8.
+- Exports cover the active record only; there is no batch export across a
+  multi-record FASTA file.
+- The PDF is generated on request rather than streamed continuously, because
+  it renders the three charts.
 - FASTA parsing is via Biopython's strict `fasta` parser; `fasta-pearson`
   comment syntax (`;` lines) is not supported.
 - Nucleotide frequency, GC content, reverse complement and ORF detection are
-  the analyses so far; export is still to come.
+  the analyses so far; there is no gene annotation or alignment.
 - ORF detection uses `ATG` as the only start codon and does not model
   alternative starts (such as `GTG` or `TTG` in bacteria), ribosome-binding
   sites, promoters, splicing or coding-sequence scores. A reported ORF is a
@@ -604,5 +668,5 @@ real gene, and should not be cited as one.
 
 ## Roadmap
 
-Phase 8 adds CSV/TXT/FASTA/consolidated exports. Phase 9 covers a full test and
-performance pass, and Phase 10 finalises the documentation.
+Phase 8 is in review. Phase 9 covers a full test and performance pass, and
+Phase 10 finalises the documentation.

@@ -16,10 +16,10 @@ directly on the paper with transparent backgrounds.
 
 Layout
 ------
-The editor stays visible above six tabs: overview of the active record,
-nucleotide frequency, GC content, reverse complement, ORF detection, and the
-ORF validation panel. The application uses the full workspace width; there is
-no sidebar.
+The editor stays visible above seven tabs: overview of the active record,
+nucleotide frequency, GC content, reverse complement, ORF detection, the ORF
+validation panel, and export/report downloads. The application uses the full
+workspace width; there is no sidebar.
 """
 
 from html import escape
@@ -27,6 +27,17 @@ from pathlib import Path
 
 import streamlit as st
 
+from src.export_data import (
+    fasta_complement,
+    fasta_orf_nucleotides,
+    fasta_orf_proteins,
+    fasta_original_sequence,
+    fasta_reverse_complement,
+    gc_content_csv,
+    nucleotide_frequency_csv,
+    orf_results_csv,
+    safe_filename_stem,
+)
 from src.frequency_plot import build_frequency_bar_chart
 from src.gc_analysis import analyse_gc_content
 from src.gc_plot import build_gc_profile_chart
@@ -34,6 +45,7 @@ from src.nucleotide_analysis import analyse_nucleotide_frequency
 from src.orf_analysis import detect_orfs
 from src.orf_plot import build_orf_map_chart
 from src.orf_testing import run_orf_test_cases
+from src.report_generator import build_pdf_report
 from src.sequence_loader import (
     DNASequence,
     SequenceLoadingError,
@@ -68,6 +80,7 @@ TAB_LABELS = [
     "Reverse Complement",
     "ORF Detection",
     "ORF Validation",
+    "Export & Reports",
 ]
 
 def active_chart_theme() -> str:
@@ -1461,6 +1474,7 @@ chart_theme = active_chart_theme()
     strand_tab,
     orf_tab,
     validation_tab,
+    export_tab,
 ) = st.tabs(TAB_LABELS)
 
 with overview_tab:
@@ -1977,4 +1991,233 @@ with validation_tab:
                 st.markdown("**Automatic comparison**")
                 st.dataframe(
                     test_result.comparison_dataframe, hide_index=True
+                )
+
+with export_tab:
+    render_section_header(
+        "07",
+        "Export & Reports",
+        "Take the active record's results away as data, or as a complete "
+        "scientific report.",
+    )
+
+    if active_sequence is None:
+        st.error(
+            "Exports need an analysed sequence. "
+            f"Could not analyse {EXAMPLE_SEQUENCE_PATH}: {example_error}"
+        )
+    else:
+        file_stem = safe_filename_stem(active_sequence.identifier)
+
+        # --- CSV -----------------------------------------------------------
+        st.markdown(
+            '<div class="ss-frame-head">CSV exports</div>',
+            unsafe_allow_html=True,
+        )
+        st.caption(
+            "UTF-8 tables of the calculated values. Percentages are exported at "
+            "full precision rather than as the rounded screen values."
+        )
+
+        csv_columns = st.columns(3, gap="large")
+        with csv_columns[0]:
+            st.download_button(
+                "Nucleotide frequency",
+                data=nucleotide_frequency_csv(active_frequency),
+                file_name=f"{file_stem}_nucleotide_frequency.csv",
+                mime="text/csv",
+                key="export_frequency_csv",
+                width="stretch",
+            )
+            st.caption(
+                "Each base with its count, percentage and the total sequence "
+                "length."
+            )
+        with csv_columns[1]:
+            st.download_button(
+                "GC content",
+                data=gc_content_csv(active_gc),
+                file_name=f"{file_stem}_gc_content.csv",
+                mime="text/csv",
+                key="export_gc_csv",
+                width="stretch",
+            )
+            st.caption(
+                f"Overall GC plus every window at the current {active_gc.window_size} "
+                f"nt window / {active_gc.step_size} nt step."
+            )
+        with csv_columns[2]:
+            if active_orfs.has_orfs:
+                st.download_button(
+                    "ORF results",
+                    data=orf_results_csv(active_orfs),
+                    file_name=f"{file_stem}_orfs.csv",
+                    mime="text/csv",
+                    key="export_orf_csv",
+                    width="stretch",
+                )
+                st.caption(
+                    "Coordinates, lengths, DNA and protein sequences for every "
+                    "complete ORF."
+                )
+            else:
+                st.caption(
+                    "No complete ORFs were detected, so there is no ORF table "
+                    "to download."
+                )
+
+        # --- FASTA ---------------------------------------------------------
+        st.markdown(
+            '<div class="ss-frame-head">FASTA exports</div>',
+            unsafe_allow_html=True,
+        )
+        st.caption(
+            "Wrapped FASTA records written by Biopython. Protein records add a "
+            "protein suffix to the identifier and say \"protein translation\" in "
+            "the description, so they cannot be mistaken for nucleotides."
+        )
+
+        sequence_columns = st.columns(3, gap="large")
+        with sequence_columns[0]:
+            st.download_button(
+                "Original DNA",
+                data=fasta_original_sequence(active_sequence),
+                file_name=f"{file_stem}_original.fasta",
+                mime="text/plain",
+                key="export_original_fasta",
+                width="stretch",
+            )
+            st.caption("The active sequence exactly as analysed.")
+        with sequence_columns[1]:
+            st.download_button(
+                "Complement",
+                data=fasta_complement(active_sequence, active_transformation),
+                file_name=f"{file_stem}_complement.fasta",
+                mime="text/plain",
+                key="export_complement_fasta",
+                width="stretch",
+            )
+            st.caption("The partner bases in the same order, not reversed.")
+        with sequence_columns[2]:
+            st.download_button(
+                "Reverse complement",
+                data=fasta_reverse_complement(
+                    active_sequence, active_transformation
+                ),
+                file_name=f"{file_stem}_reverse_complement.fasta",
+                mime="text/plain",
+                key="export_reverse_fasta",
+                width="stretch",
+            )
+            st.caption("The partner strand read 5′ → 3′.")
+
+        if active_orfs.has_orfs:
+            orf_file_columns = st.columns(2, gap="large")
+            with orf_file_columns[0]:
+                st.download_button(
+                    "ORF nucleotides",
+                    data=fasta_orf_nucleotides(active_sequence, active_orfs),
+                    file_name=f"{file_stem}_orfs.fasta",
+                    mime="text/plain",
+                    key="export_orf_fasta",
+                    width="stretch",
+                )
+                st.caption(
+                    f"All {active_orfs.count} complete ORFs as nucleotide "
+                    "records, with frame and coordinates in each description."
+                )
+            with orf_file_columns[1]:
+                st.download_button(
+                    "ORF proteins",
+                    data=fasta_orf_proteins(active_sequence, active_orfs),
+                    file_name=f"{file_stem}_orf_proteins.fasta",
+                    mime="text/plain",
+                    key="export_protein_fasta",
+                    width="stretch",
+                )
+                st.caption(
+                    "The same ORFs translated, start methionine included and "
+                    "terminal stop removed."
+                )
+        else:
+            st.info(
+                "No complete open reading frames were detected, so ORF "
+                "nucleotide and protein FASTA files are not offered. An empty "
+                "file would look like a failed export rather than a real result."
+            )
+
+        # --- PDF -----------------------------------------------------------
+        st.markdown(
+            '<div class="ss-frame-head">Complete PDF report</div>',
+            unsafe_allow_html=True,
+        )
+        st.caption(
+            "A4 scientific report: sequence information, nucleotide and GC "
+            "analysis with their charts, reverse complement, every ORF with "
+            "protein translations, the six-frame map, page numbers and the "
+            "SeqSense version."
+        )
+
+        pdf_signature = (
+            active_sequence.identifier,
+            active_sequence.description,
+            active_sequence.sequence,
+            active_sequence.source_format,
+            is_example,
+            active_gc.window_size,
+            active_gc.step_size,
+        )
+        if "pdf_report" not in st.session_state:
+            st.session_state.pdf_report = None
+            st.session_state.pdf_report_signature = None
+
+        pdf_action, pdf_note = st.columns([1, 1.75], gap="large")
+        with pdf_action:
+            prepare_pdf = st.button(
+                "Prepare PDF report",
+                key="prepare_pdf_report",
+                width="stretch",
+            )
+            if prepare_pdf:
+                with st.spinner("Building the PDF report…"):
+                    st.session_state.pdf_report = build_pdf_report(
+                        active_sequence,
+                        active_frequency,
+                        active_gc,
+                        active_orfs,
+                        active_transformation,
+                        source_label=(
+                            "Bundled example"
+                            if is_example
+                            else SOURCE_LABELS.get(
+                                active_sequence.source_format,
+                                active_sequence.source_format,
+                            )
+                        ),
+                    )
+                    st.session_state.pdf_report_signature = pdf_signature
+
+        with pdf_note:
+            if (
+                st.session_state.pdf_report is not None
+                and st.session_state.pdf_report_signature == pdf_signature
+            ):
+                st.download_button(
+                    "Download PDF report",
+                    data=st.session_state.pdf_report,
+                    file_name=f"{file_stem}_seqsense_report.pdf",
+                    mime="application/pdf",
+                    key="export_pdf_report",
+                    type="primary",
+                    width="stretch",
+                )
+                st.caption(
+                    "Built from the results currently on screen. Change the "
+                    "sequence or the GC window settings and prepare it again."
+                )
+            else:
+                st.caption(
+                    "The report is generated on request because it embeds the "
+                    "three charts. Prepare it once, then download as often as "
+                    "needed."
                 )
